@@ -83,9 +83,11 @@ For each platform the first existing file wins:
 - `GIDServerClientID`: the web client ID, only when `webClientId` is passed to the plugin. It becomes the audience (`aud`) of the ID token returned on iOS; without it the audience is the iOS client ID
 - `CFBundleURLTypes`: the Google redirect URL scheme (for example `com.googleusercontent.apps.123-abc`)
 
+When `webClientId` is later removed from the plugin options, the next prebuild removes the `GIDServerClientID` it generated. A value you set yourself (in `ios.infoPlist` or in the native project) is left alone.
+
 ### Android
 
-- `res/values/strings.xml`: the web client ID as `google_auth_web_client_id`. The native module uses it when `GoogleAuth.configure()` is called without `webClientId`
+- `res/values/strings.xml`: the web client ID as `google_auth_web_client_id`. The native module uses it when `GoogleAuth.configure()` is called without a client ID. A `google_auth_web_client_id` you added by hand is never overwritten with nothing or removed
 - `AndroidManifest.xml`: the `INTERNET` permission, if missing
 - `android/app/google-services.json`: a copy of your `google-services.json`, when one is found
 

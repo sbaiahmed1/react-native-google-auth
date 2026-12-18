@@ -24,6 +24,15 @@ const CLIENT_ID_SUFFIX = '.apps.googleusercontent.com';
  */
 export const ANDROID_WEB_CLIENT_ID_RESOURCE = 'google_auth_web_client_id';
 
+/**
+ * Markers recording the value this plugin wrote, so that a later prebuild can
+ * remove a value it generated (when the option is dropped) without touching a
+ * value that was added by hand or by another plugin.
+ */
+export const ANDROID_GENERATED_MARKER_RESOURCE =
+  'google_auth_web_client_id_generated';
+export const IOS_GENERATED_MARKER_KEY = 'GoogleAuthGeneratedServerClientID';
+
 export type Options = {
   /** iOS OAuth client ID. Auto-detected from GoogleService-Info.plist if omitted. */
   iosClientId?: string;
@@ -210,6 +219,34 @@ export const resolveGoogleAuthConfig = (
 };
 
 /**
+ * Set or clean up `GIDServerClientID` in an Info.plist.
+ *
+ * The server client ID becomes the audience of the iOS ID token, so it is only
+ * written for an explicit `webClientId`, never from auto-detection. When the
+ * option is removed, the value an earlier prebuild generated is dropped, unless
+ * it was changed since or the app defines it itself (`definedByApp`). A value
+ * this plugin did not write is left alone.
+ */
+export const updateServerClientId = <T extends Record<string, any>>(
+  infoPlist: T,
+  webClientId: string | undefined,
+  definedByApp: boolean
+): T => {
+  const result: Record<string, any> = { ...infoPlist };
+  const generated = result[IOS_GENERATED_MARKER_KEY];
+  if (webClientId) {
+    result.GIDServerClientID = webClientId;
+    result[IOS_GENERATED_MARKER_KEY] = webClientId;
+  } else if (generated != null) {
+    if (result.GIDServerClientID === generated && !definedByApp) {
+      delete result.GIDServerClientID;
+    }
+    delete result[IOS_GENERATED_MARKER_KEY];
+  }
+  return result as T;
+};
+
+/**
  * iOS: write GIDClientID, the redirect URL scheme and (when `webClientId` is
  * passed explicitly) GIDServerClientID.
  */
@@ -221,15 +258,11 @@ const withGoogleAuthIOS: ConfigPlugin<Options> = (config, options) => {
       iosConfig.modRequest.projectRoot
     );
 
-    // The server client ID becomes the audience of the iOS ID token, so only
-    // set it when it is asked for explicitly, never from auto-detection.
-    // When the option is removed, drop the value written by an earlier
-    // prebuild unless the app sets it itself through `ios.infoPlist`.
-    if (options.webClientId) {
-      iosConfig.modResults.GIDServerClientID = options.webClientId;
-    } else if (iosConfig.ios?.infoPlist?.GIDServerClientID == null) {
-      delete iosConfig.modResults.GIDServerClientID;
-    }
+    iosConfig.modResults = updateServerClientId(
+      iosConfig.modResults,
+      options.webClientId,
+      iosConfig.ios?.infoPlist?.GIDServerClientID != null
+    );
 
     if (!resolved.iosClientId) {
       WarningAggregator.addWarningIOS(
@@ -257,6 +290,60 @@ const withGoogleAuthIOS: ConfigPlugin<Options> = (config, options) => {
   });
 };
 
+type StringsXml = AndroidConfig.Resources.ResourceXML;
+
+/**
+ * Set or clean up the web client ID in strings.xml.
+ *
+ * Without a web client ID, the value an earlier prebuild generated is removed
+ * (unless it was edited by hand since), and a value this plugin did not write
+ * is left alone. `missing` is true when no client ID is left in the file.
+ */
+export const updateAndroidWebClientId = (
+  strings: StringsXml,
+  webClientId: string | undefined
+): { strings: StringsXml; missing: boolean } => {
+  const findString = (name: string) =>
+    strings.resources?.string?.find((item) => item.$?.name === name)?._;
+
+  if (webClientId) {
+    return {
+      strings: AndroidConfig.Strings.setStringItem(
+        [ANDROID_WEB_CLIENT_ID_RESOURCE, ANDROID_GENERATED_MARKER_RESOURCE].map(
+          (name) =>
+            AndroidConfig.Resources.buildResourceItem({
+              name,
+              value: webClientId,
+              translatable: false,
+            })
+        ),
+        strings
+      ),
+      missing: false,
+    };
+  }
+
+  const existing = findString(ANDROID_WEB_CLIENT_ID_RESOURCE);
+  const generated = findString(ANDROID_GENERATED_MARKER_RESOURCE);
+  let result = strings;
+  if (generated != null) {
+    if (existing === generated) {
+      result = AndroidConfig.Strings.removeStringItem(
+        ANDROID_WEB_CLIENT_ID_RESOURCE,
+        result
+      );
+    }
+    result = AndroidConfig.Strings.removeStringItem(
+      ANDROID_GENERATED_MARKER_RESOURCE,
+      result
+    );
+  }
+  return {
+    strings: result,
+    missing: existing == null || existing === generated,
+  };
+};
+
 /**
  * Android: write the web client ID to a string resource read by the native module.
  */
@@ -271,33 +358,19 @@ const withGoogleAuthAndroidStrings: ConfigPlugin<Options> = (
       androidConfig.modRequest.projectRoot
     );
 
-    if (!resolved.webClientId) {
-      // Leave strings.xml alone: the resource may have been added by hand.
-      const existing = androidConfig.modResults.resources?.string?.some(
-        (item) => item.$?.name === ANDROID_WEB_CLIENT_ID_RESOURCE
-      );
-      if (existing) {
-        return androidConfig;
-      }
+    const { strings, missing } = updateAndroidWebClientId(
+      androidConfig.modResults,
+      resolved.webClientId
+    );
+    androidConfig.modResults = strings;
+    if (missing) {
       WarningAggregator.addWarningAndroid(
         PLUGIN_NAME,
         'No web client ID found, so no client ID was written to the Android project. ' +
           'Pass `webClientId` to the plugin (or to `GoogleAuth.configure()` at runtime), ' +
           'or add a google-services.json that contains a web OAuth client (client_type 3).'
       );
-      return androidConfig;
     }
-
-    androidConfig.modResults = AndroidConfig.Strings.setStringItem(
-      [
-        AndroidConfig.Resources.buildResourceItem({
-          name: ANDROID_WEB_CLIENT_ID_RESOURCE,
-          value: resolved.webClientId,
-          translatable: false,
-        }),
-      ],
-      androidConfig.modResults
-    );
     return androidConfig;
   });
 };
@@ -324,6 +397,29 @@ const withGoogleAuthAndroidManifest: ConfigPlugin = (config) => {
 };
 
 /**
+ * Copy google-services.json into `<android project>/app`. Returns the
+ * destination path, or undefined when there was nothing to copy.
+ */
+export const copyGoogleServicesJson = (
+  sourceFile: string | undefined,
+  platformProjectRoot: string
+): string | undefined => {
+  if (!sourceFile) {
+    return undefined;
+  }
+  const destination = path.join(
+    platformProjectRoot,
+    'app',
+    'google-services.json'
+  );
+  if (path.resolve(destination) !== path.resolve(sourceFile)) {
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.copyFileSync(sourceFile, destination);
+  }
+  return destination;
+};
+
+/**
  * Android: copy google-services.json into android/app so that projects which
  * apply the Google Services Gradle plugin themselves can find it.
  * (When `android.googleServicesFile` is set, Expo already does this.)
@@ -338,17 +434,7 @@ const withGoogleServicesJsonCopy: ConfigPlugin<Options> = (config, options) => {
         options,
         projectRoot
       );
-      if (resolved.androidServicesFile) {
-        const destination = path.join(
-          platformProjectRoot,
-          'app',
-          'google-services.json'
-        );
-        if (path.resolve(destination) !== resolved.androidServicesFile) {
-          fs.mkdirSync(path.dirname(destination), { recursive: true });
-          fs.copyFileSync(resolved.androidServicesFile, destination);
-        }
-      }
+      copyGoogleServicesJson(resolved.androidServicesFile, platformProjectRoot);
       return androidConfig;
     },
   ]);
