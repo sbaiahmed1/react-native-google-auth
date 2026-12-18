@@ -251,6 +251,12 @@ export const updateServerClientId = <T extends Record<string, any>>(
  * passed explicitly) GIDServerClientID.
  */
 const withGoogleAuthIOS: ConfigPlugin<Options> = (config, options) => {
+  // Read this from the app's own config, before any mod runs: once the
+  // Info.plist mods run, `ios.infoPlist` also holds the values read back from
+  // the existing native project, including the one this plugin generated.
+  const serverClientIdDefinedByApp =
+    config.ios?.infoPlist?.GIDServerClientID != null;
+
   return withInfoPlist(config, (iosConfig) => {
     const resolved = resolveGoogleAuthConfig(
       iosConfig,
@@ -261,7 +267,7 @@ const withGoogleAuthIOS: ConfigPlugin<Options> = (config, options) => {
     iosConfig.modResults = updateServerClientId(
       iosConfig.modResults,
       options.webClientId,
-      iosConfig.ios?.infoPlist?.GIDServerClientID != null
+      serverClientIdDefinedByApp
     );
 
     if (!resolved.iosClientId) {
