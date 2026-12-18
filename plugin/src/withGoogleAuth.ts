@@ -221,6 +221,16 @@ const withGoogleAuthIOS: ConfigPlugin<Options> = (config, options) => {
       iosConfig.modRequest.projectRoot
     );
 
+    // The server client ID becomes the audience of the iOS ID token, so only
+    // set it when it is asked for explicitly, never from auto-detection.
+    // When the option is removed, drop the value written by an earlier
+    // prebuild unless the app sets it itself through `ios.infoPlist`.
+    if (options.webClientId) {
+      iosConfig.modResults.GIDServerClientID = options.webClientId;
+    } else if (iosConfig.ios?.infoPlist?.GIDServerClientID == null) {
+      delete iosConfig.modResults.GIDServerClientID;
+    }
+
     if (!resolved.iosClientId) {
       WarningAggregator.addWarningIOS(
         PLUGIN_NAME,
@@ -232,11 +242,6 @@ const withGoogleAuthIOS: ConfigPlugin<Options> = (config, options) => {
     }
 
     iosConfig.modResults.GIDClientID = resolved.iosClientId;
-    // The server client ID becomes the audience of the iOS ID token, so only
-    // set it when it is asked for explicitly, never from auto-detection.
-    if (options.webClientId) {
-      iosConfig.modResults.GIDServerClientID = options.webClientId;
-    }
 
     if (
       resolved.iosUrlScheme &&
@@ -267,10 +272,13 @@ const withGoogleAuthAndroidStrings: ConfigPlugin<Options> = (
     );
 
     if (!resolved.webClientId) {
-      androidConfig.modResults = AndroidConfig.Strings.removeStringItem(
-        ANDROID_WEB_CLIENT_ID_RESOURCE,
-        androidConfig.modResults
+      // Leave strings.xml alone: the resource may have been added by hand.
+      const existing = androidConfig.modResults.resources?.string?.some(
+        (item) => item.$?.name === ANDROID_WEB_CLIENT_ID_RESOURCE
       );
+      if (existing) {
+        return androidConfig;
+      }
       WarningAggregator.addWarningAndroid(
         PLUGIN_NAME,
         'No web client ID found, so no client ID was written to the Android project. ' +
