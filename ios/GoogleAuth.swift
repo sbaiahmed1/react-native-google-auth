@@ -37,7 +37,8 @@ class GoogleAuth: NSObject {
         
         // Configure Google Sign-In with validation
         do {
-            let webClientId = params["webClientId"] as? String
+            // Server (web) client ID: configure() param first, then GIDServerClientID from Info.plist
+            let webClientId = (params["webClientId"] as? String) ?? getServerClientIdFromInfoPlist()
             let configuration = try createGoogleSignInConfiguration(clientId: clientId, webClientId: webClientId, hostedDomain: hostedDomain)
             GIDSignIn.sharedInstance.configuration = configuration
             print("GoogleAuth: Successfully configured with client ID: \(maskClientId(clientId))")
@@ -281,9 +282,10 @@ class GoogleAuth: NSObject {
         // Check for required parameters or Info.plist configuration
         let hasIosClientId = params["iosClientId"] as? String != nil
         let hasInfoPlistClientId = getClientIdFromInfoPlist() != nil
+        let hasGoogleServiceClientId = getClientIdFromGoogleServiceInfo() != nil
         
-        if !hasIosClientId && !hasInfoPlistClientId {
-            return (false, "No client ID found. Please provide iosClientId parameter or add CLIENT_ID to Info.plist")
+        if !hasIosClientId && !hasInfoPlistClientId && !hasGoogleServiceClientId {
+            return (false, "No client ID found. Please provide iosClientId parameter, add GIDClientID to Info.plist, or bundle GoogleService-Info.plist")
         }
         
         // Validate client ID format if provided
@@ -333,6 +335,14 @@ class GoogleAuth: NSObject {
     
     private func getClientIdFromInfoPlist() -> String? {
         return Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String
+    }
+    
+    private func getServerClientIdFromInfoPlist() -> String? {
+        guard let serverClientId = Bundle.main.object(forInfoDictionaryKey: "GIDServerClientID") as? String,
+              !serverClientId.isEmpty else {
+            return nil
+        }
+        return serverClientId
     }
     
     private func getClientIdFromGoogleServiceInfo() -> String? {
