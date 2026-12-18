@@ -8,7 +8,12 @@ import * as os from 'os';
 import * as path from 'path';
 
 import withGoogleAuth, {
+  ANDROID_GENERATED_MARKER_RESOURCE,
   ANDROID_WEB_CLIENT_ID_RESOURCE,
+  IOS_GENERATED_MARKER_KEY,
+  copyGoogleServicesJson,
+  updateAndroidWebClientId,
+  updateServerClientId,
   getUrlSchemeFromClientId,
   readWebClientIdFromServicesJson,
   resolveGoogleAuthConfig,
@@ -226,6 +231,130 @@ describe('resolveGoogleAuthConfig', () => {
     expect(resolved.iosClientId).toBe('9-ios.apps.googleusercontent.com');
     expect(resolved.webClientId).toBe('9-web.apps.googleusercontent.com');
     expect(resolved.iosUrlScheme).toBe('com.googleusercontent.apps.9-ios');
+  });
+});
+
+describe('updateServerClientId', () => {
+  it('writes the explicit web client ID and records it', () => {
+    const result = updateServerClientId({}, WEB_CLIENT_ID, false);
+    expect(result).toEqual({
+      GIDServerClientID: WEB_CLIENT_ID,
+      [IOS_GENERATED_MARKER_KEY]: WEB_CLIENT_ID,
+    });
+  });
+
+  it('removes a generated value when the option is dropped', () => {
+    const generated = updateServerClientId({}, WEB_CLIENT_ID, false);
+    expect(updateServerClientId(generated, undefined, false)).toEqual({});
+  });
+
+  it('keeps a value it did not write', () => {
+    const manual = { GIDServerClientID: WEB_CLIENT_ID };
+    expect(updateServerClientId(manual, undefined, false)).toEqual(manual);
+  });
+
+  it('keeps a generated value that was changed or is defined by the app', () => {
+    const edited = {
+      GIDServerClientID: '222-web.apps.googleusercontent.com',
+      [IOS_GENERATED_MARKER_KEY]: WEB_CLIENT_ID,
+    };
+    expect(updateServerClientId(edited, undefined, false)).toEqual({
+      GIDServerClientID: '222-web.apps.googleusercontent.com',
+    });
+
+    const generated = updateServerClientId({}, WEB_CLIENT_ID, false);
+    expect(updateServerClientId(generated, undefined, true)).toEqual({
+      GIDServerClientID: WEB_CLIENT_ID,
+    });
+  });
+});
+
+describe('updateAndroidWebClientId', () => {
+  const stringItem = (name: string, value: string) => ({
+    $: { name },
+    _: value,
+  });
+  const names = (strings: any): Record<string, string> =>
+    Object.fromEntries(
+      (strings.resources.string ?? []).map((item: any) => [item.$.name, item._])
+    );
+
+  it('writes the web client ID and records it', () => {
+    const { strings, missing } = updateAndroidWebClientId(
+      { resources: {} },
+      WEB_CLIENT_ID
+    );
+    expect(missing).toBe(false);
+    expect(names(strings)).toEqual({
+      [ANDROID_WEB_CLIENT_ID_RESOURCE]: WEB_CLIENT_ID,
+      [ANDROID_GENERATED_MARKER_RESOURCE]: WEB_CLIENT_ID,
+    });
+  });
+
+  it('removes a generated value when no client ID resolves any more', () => {
+    const written = updateAndroidWebClientId({ resources: {} }, WEB_CLIENT_ID);
+    const { strings, missing } = updateAndroidWebClientId(
+      written.strings,
+      undefined
+    );
+    expect(missing).toBe(true);
+    expect(names(strings)).toEqual({});
+  });
+
+  it('keeps a value added by hand', () => {
+    const manual = {
+      resources: {
+        string: [stringItem(ANDROID_WEB_CLIENT_ID_RESOURCE, WEB_CLIENT_ID)],
+      },
+    };
+    const { strings, missing } = updateAndroidWebClientId(manual, undefined);
+    expect(missing).toBe(false);
+    expect(names(strings)).toEqual({
+      [ANDROID_WEB_CLIENT_ID_RESOURCE]: WEB_CLIENT_ID,
+    });
+  });
+
+  it('keeps a generated value that was edited by hand', () => {
+    const edited = {
+      resources: {
+        string: [
+          stringItem(
+            ANDROID_WEB_CLIENT_ID_RESOURCE,
+            '222-web.apps.googleusercontent.com'
+          ),
+          stringItem(ANDROID_GENERATED_MARKER_RESOURCE, WEB_CLIENT_ID),
+        ],
+      },
+    };
+    const { strings, missing } = updateAndroidWebClientId(edited, undefined);
+    expect(missing).toBe(false);
+    expect(names(strings)).toEqual({
+      [ANDROID_WEB_CLIENT_ID_RESOURCE]: '222-web.apps.googleusercontent.com',
+    });
+  });
+});
+
+describe('copyGoogleServicesJson', () => {
+  it('copies the file into <android>/app, creating the directory', () => {
+    const source = writeFile('config/google-services.json', '{"client":[]}');
+    const androidRoot = path.join(projectRoot, 'android');
+
+    const destination = copyGoogleServicesJson(source, androidRoot);
+
+    expect(destination).toBe(
+      path.join(androidRoot, 'app', 'google-services.json')
+    );
+    expect(fs.readFileSync(destination!, 'utf8')).toBe('{"client":[]}');
+  });
+
+  it('does nothing without a source file or when it is already in place', () => {
+    const androidRoot = path.join(projectRoot, 'android');
+    expect(copyGoogleServicesJson(undefined, androidRoot)).toBeUndefined();
+    expect(fs.existsSync(path.join(androidRoot, 'app'))).toBe(false);
+
+    const inPlace = writeFile('android/app/google-services.json', '{}');
+    expect(copyGoogleServicesJson(inPlace, androidRoot)).toBe(inPlace);
+    expect(fs.readFileSync(inPlace, 'utf8')).toBe('{}');
   });
 });
 
