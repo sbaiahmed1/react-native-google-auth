@@ -38,6 +38,7 @@ jobs:
     permissions:
       contents: write # release commit, tag and GitHub release
       id-token: write # npm trusted publishing
+      actions: write # start CI on the release commit
     env:
       LEFTHOOK: 0 # skip local git hooks for the release commit
     steps:
@@ -171,6 +172,14 @@ jobs:
           fi
           echo "version=$next" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # A commit pushed with GITHUB_TOKEN does not trigger other workflows, so
+      # the release commit would never be built by CI. Start it by hand.
+      - name: Run CI on the release commit
+        if: ${{ steps.plan.outputs.publish-only != 'true' && !inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run ci.yml --ref main
 
       # A retry skips release-it, so a GitHub release that the first run never
       # created (it failed between pushing the tag and creating the release)

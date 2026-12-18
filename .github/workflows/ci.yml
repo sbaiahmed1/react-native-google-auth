@@ -9,6 +9,9 @@ on:
   merge_group:
     types:
       - checks_requested
+  # Started by the Release workflow: a release commit pushed with GITHUB_TOKEN
+  # does not trigger `push`.
+  workflow_dispatch:
 
 jobs:
   lint:
