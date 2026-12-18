@@ -1,94 +1,86 @@
 name: Release
 
-# Manual release: Actions > Release > Run workflow, then pick the version bump,
-# or type an exact version to override it.
-# Runs the repo's `yarn release` (release-it): bumps package.json, updates
-# CHANGELOG.md, commits, tags, pushes to main, creates the GitHub release, and
-# publishes to npm through trusted publishing (OIDC, no npm token).
+# Release by pushing a branch named release/<version>: release/1.5.0 releases 1.5.0, and
+# release/2.0.0-beta.1 releases a beta under the npm tag `beta`. Nothing is released from main.
+# Runs the repo's `yarn release` (release-it): bumps package.json, updates CHANGELOG.md,
+# commits, tags, pushes to the release branch and creates the GitHub release. Then it publishes
+# to npm through trusted publishing (OIDC, no npm token).
+# Run it by hand on a release branch (Actions > Release > Run workflow) for a dry run.
 on:
+  push:
+    branches:
+      - 'release/**'
   workflow_dispatch:
     inputs:
-      increment:
-        description: Version bump (prerelease gives the next beta, 1.5.0-beta.0 to 1.5.0-beta.1; patch or minor from a beta release the stable version)
-        required: true
-        type: choice
-        options:
-          - patch
-          - minor
-          - major
-          - prerelease
-      version:
-        description: Exact version, e.g. 1.4.0 or 1.5.0-beta.0 (overrides the bump)
-        required: false
-        type: string
       dry-run:
         description: Dry run (show the version and changelog, change nothing)
         required: false
         type: boolean
-        default: false
+        default: true
 
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   release:
-    if: ${{ github.ref == 'refs/heads/main' }}
+    name: Release
     runs-on: ubuntu-latest
     permissions:
       contents: write # release commit, tag and GitHub release
       id-token: write # npm trusted publishing
-      actions: write # start CI on the release commit
+      actions: write # start CI on the release tag
     env:
       LEFTHOOK: 0 # skip local git hooks for the release commit
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
     steps:
       - name: Checkout
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          # The tip of main when the run starts, not when it was queued: a run
-          # waiting behind another release must include that release's commit.
-          ref: main
           fetch-depth: 0 # release-it needs the tags and history
 
-      # Decides the run before anything is built. An exact version equal to
-      # the version on main, already tagged, is a retry: an earlier run pushed
-      # and tagged it, then failed to publish. A retry checks out that tag, so
-      # it checks, builds and publishes the tagged code, not commits merged
-      # since. The version is free text, so it reaches the shell through an
-      # env var and must be a plain semver before anything uses it.
+      # Decides the run before anything is built. The version comes from the branch name. A
+      # version already tagged, and not yet on npm, is a retry: an earlier run pushed and tagged
+      # it, then failed to publish. A retry checks out that tag, so it checks, builds and
+      # publishes the tagged code. The branch name is free text, so it reaches the shell through
+      # an env var and must be a plain semver before anything uses it.
       - name: Plan the release
         id: plan
         env:
-          INCREMENT: ${{ inputs.increment }}
-          VERSION: ${{ inputs.version }}
+          BRANCH: ${{ github.ref_name }}
         run: |
+          if [[ "$BRANCH" != release/* ]]; then
+            echo "::error::Run this workflow on a release/<version> branch, not $BRANCH."
+            exit 1
+          fi
+          version="${BRANCH#release/}"
+          version="${version#v}"
           # Strict SemVer, matched against the whole string (no extra lines):
           # no leading zeros, no empty prerelease identifiers.
           num='(0|[1-9][0-9]*)'
           id='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
           semver="^$num\\.$num\\.$num(-$id(\\.$id)*)?$"
-          target="$INCREMENT"
-          publish_only=false
-          if [ -n "$VERSION" ]; then
-            target="${VERSION#v}"
-            if ! [[ "$target" =~ $semver ]]; then
-              echo "::error::'$VERSION' is not a version like 1.2.3 or 1.2.3-beta.0."
-              exit 1
-            fi
-            if [ "$target" = "$(jq -r .version package.json)" ]; then
-              if ! git rev-parse -q --verify "refs/tags/v$target" >/dev/null; then
-                echo "::error::$target is the current version, but v$target is not tagged. Pick a bump or a newer version."
-                exit 1
-              fi
-              git checkout --quiet --detach "v$target"
-              publish_only=true
-              echo "v$target is already released on main; this run builds that tag and only publishes it to npm."
-            elif git rev-parse -q --verify "refs/tags/v$target" >/dev/null; then
-              echo "::error::v$target was released before and is not the current version. Pick a bump or a newer version."
-              exit 1
-            fi
+          if ! [[ "$version" =~ $semver ]]; then
+            echo "::error::'$version' is not a version like 1.2.3 or 1.2.3-beta.0. Name the branch release/<version>."
+            exit 1
           fi
-          echo "target=$target" >> "$GITHUB_OUTPUT"
+
+          name="$(jq -r .name package.json)"
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "::error::$name@$version is already on npm. Push a release branch with a newer version."
+            exit 1
+          fi
+
+          publish_only=false
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            git checkout --quiet --detach "v$version"
+            publish_only=true
+            echo "v$version is already tagged; this run builds that tag and only publishes it to npm."
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "publish-only=$publish_only" >> "$GITHUB_OUTPUT"
 
       - name: Setup
@@ -115,80 +107,38 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      # release-it runs with npm publishing off: it bumps package.json, updates
-      # CHANGELOG.md, commits, tags, pushes to main and creates the GitHub
-      # release. The next step publishes only after that push succeeded, so a
-      # push rejected because main moved leaves nothing on npm.
-      # --npm.skipChecks: `npm whoami` cannot authenticate with trusted
-      # publishing.
+      # release-it runs with npm publishing off: it bumps package.json, updates CHANGELOG.md,
+      # commits, tags, pushes to the release branch and creates the GitHub release. The publish
+      # step runs only after that push succeeded.
+      # --npm.skipChecks: `npm whoami` cannot authenticate with trusted publishing.
       - name: Release
-        id: release
+        if: steps.plan.outputs.publish-only != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TARGET: ${{ steps.plan.outputs.target }}
-          PUBLISH_ONLY: ${{ steps.plan.outputs.publish-only }}
-          DRY_RUN: ${{ inputs.dry-run }}
+          VERSION: ${{ steps.plan.outputs.version }}
         run: |
-          if [ "$PUBLISH_ONLY" = "true" ]; then
-            next="$TARGET"
-          else
-            # The prerelease bump goes through --preRelease=beta: a beta stays a
-            # beta (1.5.0-beta.0 to 1.5.0-beta.1), and a stable version starts
-            # the next beta (1.4.0 to 1.5.0-beta.0) instead of 1.4.1-0.
-            if [ "$TARGET" = prerelease ]; then
-              bump=(--preRelease=beta)
-            else
-              bump=("$TARGET")
-            fi
-            next="$(yarn release "${bump[@]}" --ci --release-version --npm.skipChecks | tail -n 1)"
-            version_like='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
-            if ! [[ "$next" =~ $version_like ]]; then
-              echo "::error::release-it did not give a next version (got '$next')."
-              exit 1
-            fi
-            args=("${bump[@]}" --ci --npm.publish=false --npm.skipChecks)
-            # A stable version's notes start at the last stable tag, so 2.0.0
-            # lists everything since 1.4.0, not only what changed since its last
-            # beta. package.json keeps those commits in one section: its
-            # writerOpts.generateOn names a field no commit has, so the notes
-            # are not split at each beta tag. A beta's notes start at the
-            # previous tag, beta or not.
-            if [[ "$next" != *-* ]]; then
-              args+=("--git.tagExclude=*[-]*")
-            fi
-            if [ "$DRY_RUN" = "true" ]; then
-              args+=(--dry-run)
-            fi
-            yarn release "${args[@]}"
+          args=("$VERSION" --ci --npm.publish=false --npm.skipChecks)
+          # A stable version's notes start at the last stable tag, so 2.0.0 lists everything
+          # since 1.4.0, not only what changed since its last beta. package.json keeps those
+          # commits in one section: its writerOpts.generateOn names a field no commit has, so
+          # the notes are not split at each beta tag. A beta's notes start at the previous tag,
+          # beta or not.
+          if [[ "$VERSION" != *-* ]]; then
+            args+=("--git.tagExclude=*[-]*")
           fi
-          # The npm dist-tag release-it would pick: latest for a stable version,
-          # else the first prerelease identifier (beta for 1.5.0-beta.0), or
-          # next when that identifier is a number.
-          tag=latest
-          if [[ "$next" == *-* ]]; then
-            pre="${next#*-}"
-            pre="${pre%%.*}"
-            if [[ "$pre" =~ ^[0-9]+$ ]]; then tag=next; else tag="$pre"; fi
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
           fi
-          echo "version=$next" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          yarn release "${args[@]}"
 
-      # A commit pushed with GITHUB_TOKEN does not trigger other workflows, so
-      # the release commit would never be built by CI. Start it by hand.
-      - name: Run CI on the release commit
-        if: ${{ steps.plan.outputs.publish-only != 'true' && !inputs.dry-run }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run ci.yml --ref main
-
-      # A retry skips release-it, so a GitHub release that the first run never
-      # created (it failed between pushing the tag and creating the release)
-      # would stay missing. Create it from the tag when it is not there.
+      # A retry skips release-it, so a GitHub release that the first run never created (it
+      # failed between pushing the tag and creating the release) would stay missing. Create it
+      # from the tag when it is not there.
       - name: Create the GitHub release if it is missing
-        if: ${{ steps.plan.outputs.publish-only == 'true' && !inputs.dry-run }}
+        if: steps.plan.outputs.publish-only == 'true' && env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.release.outputs.version }}
+          VERSION: ${{ steps.plan.outputs.version }}
         run: |
           if ! gh release view "v$VERSION" >/dev/null 2>&1; then
             prerelease=()
@@ -196,15 +146,36 @@ jobs:
             gh release create "v$VERSION" --verify-tag --title "Release $VERSION" --generate-notes "${prerelease[@]}"
           fi
 
+      # The release commit is pushed with GITHUB_TOKEN, which does not trigger other workflows,
+      # so CI never builds it. Start CI on the release tag, which names exactly that commit.
+      # A failure to start it must not block publishing.
+      - name: Run CI on the release tag
+        if: steps.plan.outputs.publish-only != 'true' && env.DRY_RUN != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          if ! gh workflow run ci.yml --ref "v$VERSION"; then
+            echo "::warning::Could not start CI on v$VERSION. Start it by hand: Actions > CI > Run workflow."
+            exit 1
+          fi
+
+      # The npm dist-tag release-it would pick: latest for a stable version, else the first
+      # prerelease identifier (beta for 2.0.0-beta.1), or next when that identifier is a number.
       # --ignore-scripts: the package is already built above.
       - name: Publish to npm
         env:
-          VERSION: ${{ steps.release.outputs.version }}
-          TAG: ${{ steps.release.outputs.tag }}
-          DRY_RUN: ${{ inputs.dry-run }}
+          VERSION: ${{ steps.plan.outputs.version }}
         run: |
+          tag=latest
+          if [[ "$VERSION" == *-* ]]; then
+            pre="${VERSION#*-}"
+            pre="${pre%%.*}"
+            if [[ "$pre" =~ ^[0-9]+$ ]]; then tag=next; else tag="$pre"; fi
+          fi
           if [ "$DRY_RUN" = "true" ]; then
-            echo "Dry run: would publish $VERSION to npm under the tag $TAG."
+            echo "Dry run: would publish $VERSION to npm under the tag $tag."
             exit 0
           fi
           name="$(node -p "require('./package.json').name")"
@@ -216,4 +187,4 @@ jobs:
             echo "::error::$name@$VERSION is already on npm."
             exit 1
           fi
-          npm publish --tag "$TAG" --ignore-scripts
+          npm publish --tag "$tag" --ignore-scripts

@@ -151,15 +151,25 @@ Our pre-commit hooks verify that the linter and tests pass when committing.
 
 ### Publishing to npm
 
-Releases are a manual step that runs in GitHub Actions. Pushing to `main` does not release anything.
+A release is made by pushing a branch named `release/<version>`. Nothing is released from `main`.
 
 1. Make sure the commits on `main` follow [Conventional Commits](https://www.conventionalcommits.org/en). They become the changelog: `feat:` under Features, `fix:` under Bug Fixes, `perf:`, `revert:` and `docs:` in their own sections, and `BREAKING CHANGE` footers at the top. `chore:`, `ci:`, `test:`, `build:`, `refactor:` and `style:` commits are left out.
-2. On GitHub, open **Actions > Release > Run workflow** on `main` and pick the version bump (`patch`, `minor` or `major`). `prerelease` releases the next beta, published under the npm tag `beta`. To release a specific version instead, type it in **Exact version** (for example `1.4.0`); it overrides the bump. Tick **Dry run** first to see the version and changelog without changing anything.
-3. The workflow runs lint, typecheck and tests, builds the package, then runs `yarn release` ([release-it](https://github.com/release-it/release-it)). That bumps `package.json`, updates `CHANGELOG.md`, commits and tags `vx.y.z` on `main`, and creates the GitHub release with the changelog as its notes. Only after the push to `main` succeeds does it publish to npm, so a release that cannot be pushed (for example because a pull request was merged during the run) publishes nothing; run it again.
+2. Create the release branch from the commit you want to release and push it. The branch name is the version:
 
-If the npm publish fails after the push, the release commit and tag are already on `main`. Run the workflow again with **Exact version** set to that version: it checks out that version's tag, runs the checks and the build on it, and only publishes it, so pull requests merged in the meantime are not included.
+   ```sh
+   git checkout -b release/1.5.0 origin/main
+   git push origin release/1.5.0
+   ```
 
-Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored in the repository. The package's trusted publisher on npmjs.com must point at this repository and the `release.yml` workflow.
+   `release/2.0.0-beta.1` releases a beta, published under the npm tag `beta`.
+3. The push starts the **Release** workflow. It runs lint, typecheck and tests, builds the package, then runs `yarn release` ([release-it](https://github.com/release-it/release-it)). That bumps `package.json`, updates `CHANGELOG.md`, commits and tags `vx.y.z` on the release branch, and creates the GitHub release with the changelog as its notes. It then starts CI on the release tag and publishes to npm.
+4. Open a pull request from the release branch into `main`, so `main` gets the version bump and the changelog.
+
+To see the version and changelog without changing anything, push the branch only after a dry run is not possible, so run the workflow by hand instead: **Actions > Release > Run workflow**, pick the release branch and keep **Dry run** ticked.
+
+If the npm publish fails after the tag was pushed, re-run the workflow on the same release branch (**Re-run jobs**, or **Run workflow** with **Dry run** unticked). A version that is already tagged but not on npm is treated as a retry: the run checks out the tag, runs the checks and the build on it, and only publishes it.
+
+Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored in the repository. The package's trusted publisher on npmjs.com points at this repository and the `release.yml` workflow.
 
 ### Scripts
 
