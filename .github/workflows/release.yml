@@ -172,6 +172,21 @@ jobs:
           echo "version=$next" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+      # A retry skips release-it, so a GitHub release that the first run never
+      # created (it failed between pushing the tag and creating the release)
+      # would stay missing. Create it from the tag when it is not there.
+      - name: Create the GitHub release if it is missing
+        if: ${{ steps.plan.outputs.publish-only == 'true' && !inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if ! gh release view "v$VERSION" >/dev/null 2>&1; then
+            prerelease=()
+            if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+            gh release create "v$VERSION" --verify-tag --title "Release $VERSION" --generate-notes "${prerelease[@]}"
+          fi
+
       # --ignore-scripts: the package is already built above.
       - name: Publish to npm
         env:
