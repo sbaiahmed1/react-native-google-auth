@@ -3289,6 +3289,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@isaacs/nonrecursive-glob-match@npm:^1.1.8":
+  version: 1.1.9
+  resolution: "@isaacs/nonrecursive-glob-match@npm:1.1.9"
+  checksum: 7e65d9e74c46787c663f58f085b97f2e78dbd90dbf09aeff574275b548a9a0b8e57a530c93115b945ffe8e21f2bdd632fb77b75709589674b7aa1e452260ac75
+  languageName: node
+  linkType: hard
+
 "@isaacs/string-locale-compare@npm:^1.1.0":
   version: 1.1.0
   resolution: "@isaacs/string-locale-compare@npm:1.1.0"
@@ -7009,7 +7016,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"brace-expansion@npm:^5.0.8":
+"brace-expansion@npm:^5.0.12":
   version: 5.1.6
   resolution: "brace-expansion@npm:5.1.6"
   dependencies:
@@ -10472,14 +10479,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"glob@npm:^13.0.0":
-  version: 13.0.7
-  resolution: "glob@npm:13.0.7"
+"glob@npm:^15.0.8":
+  version: 15.0.8
+  resolution: "glob@npm:15.0.8"
   dependencies:
-    minimatch: ^10.2.2
-    minipass: ^7.1.3
-    path-scurry: ^2.0.2
-  checksum: 5dde5b1f983d24e5079e68c805965e87e9380b328fda7a0e6619377379bf1faf0436450fbe218292111a1e4d185f2d4eea38e66214113f43382a88035d47731e
+    minimatch: ^11.0.16
+    path-scurry: ^4.1.2
+  checksum: 4320d1a5929cc39ec003bb819e8f6eed69d823dfe67b1cac650fec4946a8247d44f112eee568fcbd4700b261a6c0360596a73a5110443bcb311146b9d61f8944
   languageName: node
   linkType: hard
 
@@ -13272,13 +13278,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"lru-cache@npm:^11.0.0":
-  version: 11.6.0
-  resolution: "lru-cache@npm:11.6.0"
-  checksum: 442fb473e1b16ec612bfd173695fafef38b5346668179fc9dbf127ee88cc5ab316527d0a27ab3345f42cabeac6ea24d2116b0be0e3e3db8938aa179b9c9ec2ac
-  languageName: node
-  linkType: hard
-
 "lru-cache@npm:^5.1.1":
   version: 5.1.1
   resolution: "lru-cache@npm:5.1.1"
@@ -14044,12 +14043,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"minimatch@npm:^10.2.2":
-  version: 10.2.6
-  resolution: "minimatch@npm:10.2.6"
+"minimatch@npm:^11.0.16, minimatch@npm:^11.0.18":
+  version: 11.0.18
+  resolution: "minimatch@npm:11.0.18"
   dependencies:
-    brace-expansion: ^5.0.8
-  checksum: 6f3d0ba7654a6d667dc1787a3684192d65e130cbcf02c1b0cf0d0b2f7f69ab41703d4d255dc171632dc25994527a35fb6ea7d44cc6132e4d93de5a2efb210bd1
+    "@isaacs/nonrecursive-glob-match": ^1.1.8
+    brace-expansion: ^5.0.12
+  checksum: c8e38834d16c57862041beac9f8310f4145936d779fe137b01a88e755d1c7b1dffb71d2fd618e6128fbeb3138bbab4f91a045b6851af64cd044b9fcd2b64598c
   languageName: node
   linkType: hard
 
@@ -14172,13 +14172,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"minipass@npm:^7.1.3":
-  version: 7.1.3
-  resolution: "minipass@npm:7.1.3"
-  checksum: 2ede17c0bf8fec499be3360fd07f0ec7666189e3907320a9b653f1530cf84af98928c5b12d80bfb75f321833bf2e97785b940540213ebdafe97a5f10327e664d
-  languageName: node
-  linkType: hard
-
 "minizlib@npm:^2.1.1":
   version: 2.1.2
   resolution: "minizlib@npm:2.1.2"
@@ -14195,15 +14188,6 @@ __metadata:
   dependencies:
     minipass: ^7.1.2
   checksum: 493bed14dcb6118da7f8af356a8947cf1473289c09658e5aabd69a737800a8c3b1736fb7d7931b722268a9c9bc038a6d53c049b6a6af24b34a121823bb709996
-  languageName: node
-  linkType: hard
-
-"minizlib@npm:^3.1.0":
-  version: 3.1.0
-  resolution: "minizlib@npm:3.1.0"
-  dependencies:
-    minipass: ^7.1.2
-  checksum: a15e6f0128f514b7d41a1c68ce531155447f4669e32d279bba1c1c071ef6c2abd7e4d4579bb59ccc2ed1531346749665968fdd7be8d83eb6b6ae2fe1f3d370a7
   languageName: node
   linkType: hard
 
@@ -15488,13 +15472,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"path-scurry@npm:^2.0.2":
-  version: 2.0.2
-  resolution: "path-scurry@npm:2.0.2"
-  dependencies:
-    lru-cache: ^11.0.0
-    minipass: ^7.1.2
-  checksum: a723afe86e342e19dd1b49ce4f5b64a9a84b1e2e07ffc62f051c11623ecd461b1bf1599eee1ecacfce03dda8b6bb866a5df80c0ded45375d258ff22f631920a7
+"path-scurry@npm:^4.1.2":
+  version: 4.1.4
+  resolution: "path-scurry@npm:4.1.4"
+  checksum: a356c8cd7d2ce6ad218f37b4359d6ff6e7eb4352b80825cfe3c95383094b374bb74efbd0182a4133a61649ca3493924af3def5032c69a069dab58e9b17ef069e
   languageName: node
   linkType: hard
 
@@ -17987,16 +17968,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:^7.5.2":
-  version: 7.5.24
-  resolution: "tar@npm:7.5.24"
-  dependencies:
-    "@isaacs/fs-minipass": ^4.0.0
-    chownr: ^3.0.0
-    minipass: ^7.1.2
-    minizlib: ^3.1.0
-    yallist: ^5.0.0
-  checksum: 7664a1e2bcfbb0d982a3958e77b4053fff1db9f03ce7864427608cd5330dc1600669914528c67f76092a67d1bacd1876546f0d716d3cecabe8767833cc1e999c
+"tar@npm:^8.1.10":
+  version: 8.1.10
+  resolution: "tar@npm:8.1.10"
+  checksum: 3c29f07495b13afcbc3d21c7c4dac54b9739543aa5f8ca74fd094c6502c081b59275ecb5a47ede8d613c08e915bce05a9d46e7a70a409ff28dbac98e7b1b054b
   languageName: node
   linkType: hard
 

@@ -154,7 +154,7 @@ Our pre-commit hooks verify that the linter and tests pass when committing.
 A release is made by pushing a branch named `release/<version>`. Nothing is released from `main`.
 
 1. Make sure the commits on `main` follow [Conventional Commits](https://www.conventionalcommits.org/en). They become the changelog: `feat:` under Features, `fix:` under Bug Fixes, `perf:`, `revert:` and `docs:` in their own sections, and `BREAKING CHANGE` footers at the top. `chore:`, `ci:`, `test:`, `build:`, `refactor:` and `style:` commits are left out.
-2. Create the release branch from the commit you want to release and push it. The branch name is the version:
+2. Create the release branch from the commit on `main` you want to release and push it. The branch name is the version, and the workflow refuses a branch that does not start from a commit on `main`:
 
    ```sh
    git checkout -b release/1.5.0 origin/main

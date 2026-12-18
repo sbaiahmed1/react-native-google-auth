@@ -128,7 +128,10 @@
     }
   },
   "resolutions": {
-    "release-it/undici": "^7.30.1"
+    "release-it/undici": "^7.30.1",
+    "tar@^7.5.2": "^8.1.10",
+    "glob@^13.0.0": "^15.0.8",
+    "minimatch@^10.2.2": "^11.0.18"
   },
   "workspaces": [
     "example",

@@ -67,10 +67,21 @@ jobs:
             exit 1
           fi
 
+          # Only code that is already on main can be released, so a release branch cannot
+          # publish commits that never went through a pull request. For a retry, the commit to
+          # check is the parent of the release commit the first run added.
           publish_only=false
+          source="$GITHUB_SHA"
           if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
-            git checkout --quiet --detach "v$version"
             publish_only=true
+            source="v$version^"
+          fi
+          if ! git merge-base --is-ancestor "$source" origin/main; then
+            echo "::error::release/$version does not start from a commit on main. Create the release branch from main."
+            exit 1
+          fi
+          if [ "$publish_only" = "true" ]; then
+            git checkout --quiet --detach "v$version"
             echo "v$version is already tagged; this run builds that tag and only publishes it to npm."
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
