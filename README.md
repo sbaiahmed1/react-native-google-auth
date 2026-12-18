@@ -84,7 +84,7 @@ import { GoogleAuth, GoogleAuthScopes } from 'react-native-google-auth';
 // Configure once in your app
 await GoogleAuth.configure({
   iosClientId: 'YOUR_IOS_CLIENT_ID.apps.googleusercontent.com',
-  androidClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com', // Use Web OAuth client ID for Android
+  webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com', // Web OAuth client ID, used for Android sign-in
   scopes: [GoogleAuthScopes.EMAIL, GoogleAuthScopes.PROFILE]
 });
 
@@ -95,7 +95,7 @@ if (response.type === 'success') {
 }
 ```
 
-> **Android Note:** The `androidClientId` must be a **Web application OAuth client ID** (not Android OAuth client), as required by the Android Credential Manager API.
+> **Android Note:** Android sign-in uses `webClientId`, which must be a **Web application OAuth client ID** (not Android OAuth client), as required by the Android Credential Manager API.
 
 ## 📱 Platform Setup
 
@@ -306,7 +306,7 @@ Client IDs passed to `GoogleAuth.configure()` at runtime always take precedence 
    ```typescript
    await GoogleAuth.configure({
      iosClientId: 'YOUR_IOS_CLIENT_ID.apps.googleusercontent.com',
-     androidClientId: 'YOUR_ANDROID_CLIENT_ID.apps.googleusercontent.com'
+     webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com'
    });
    ```
 
@@ -343,23 +343,32 @@ Client IDs passed to `GoogleAuth.configure()` at runtime always take precedence 
 
 1. **Configure Client ID (Choose one method):**
 
-   **Method A: Automatic Detection from google-services.json (Recommended)**
+   **Method A: String resource (Recommended)**
 
-   Add your `google-services.json` file to `android/app/` directory.
+   Add your **Web application** client ID to `android/app/src/main/res/values/strings.xml`:
+   ```xml
+   <string name="google_auth_web_client_id" translatable="false">YOUR_WEB_CLIENT_ID.apps.googleusercontent.com</string>
+   ```
 
-   > **Important:** The library will automatically extract the Web client ID (client_type: 3) from your `google-services.json`. This is the correct client ID for Android Credential Manager authentication.
+   **Method B: Google Services Gradle plugin**
 
-   **Method B: Manual Configuration**
+   If your app already applies the [Google Services Gradle plugin](https://developers.google.com/android/guides/google-services-plugin) with a `google-services.json` in `android/app/`, nothing else is needed: the plugin generates the `default_web_client_id` string resource and the library reads it. Placing `google-services.json` in `android/app/` without applying the Gradle plugin has no effect.
+
+   **Method C: Manual Configuration**
 
    Provide the **Web application** client ID directly in your configuration:
    ```typescript
    await GoogleAuth.configure({
-     androidClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com', // Use Web OAuth client ID, NOT Android client ID
+     webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com',
      iosClientId: 'YOUR_IOS_CLIENT_ID.apps.googleusercontent.com'
    });
    ```
 
-   > **Note:** The `androidClientId` should be your **Web application OAuth client ID** (client_type: 3 in google-services.json), not the Android OAuth client ID. The Android OAuth client is used only for linking your SHA-1 certificate to the project.
+   > **Note:** Android sign-in uses the Credential Manager API, which needs your **Web application OAuth client ID** (client_type: 3 in google-services.json), not the Android OAuth client ID. The Android OAuth client is only used to link your package name and SHA-1 certificate to the project. `androidClientId` is still accepted for backwards compatibility and must also contain the Web client ID; when both are passed to `configure()`, `androidClientId` is the one used on Android.
+
+2. **Device requirements**
+
+   Sign-in on Android requires **Google Play services**. Devices without it (for example Huawei devices without Google Mobile Services) are not supported and fail with `GetCredentialProviderConfigurationException`. Use `GoogleAuth.checkPlayServices()` to detect this and offer another sign-in method on those devices.
 
 ## 🔧 Google Cloud Console Setup
 
@@ -423,7 +432,7 @@ Client IDs passed to `GoogleAuth.configure()` at runtime always take precedence 
 2. Application type: **Web application**
 3. Name: Your app name (Web)
 4. Click **Create**
-5. **Copy this Client ID** - this is what you'll use for `androidClientId` in your configuration
+5. **Copy this Client ID** - this is what you'll use for `webClientId` in your configuration
 
 > **Why do I need a Web client ID for Android?**
 >
@@ -459,8 +468,7 @@ const configure = async () => {
   try {
     await GoogleAuth.configure({
       iosClientId: 'YOUR_IOS_CLIENT_ID.apps.googleusercontent.com', // Optional on iOS - auto-detected from Info.plist
-      androidClientId: 'YOUR_ANDROID_CLIENT_ID.apps.googleusercontent.com', // Optional on Android - auto-detected from google-services.json
-      webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com', // Optional - for server verification
+      webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com', // Web client ID: used for Android sign-in and as the server client ID on iOS. Optional when configured natively or by the Expo plugin
       hostedDomain: 'yourdomain.com', // Optional - for G Suite domains
       forceAccountPicker: true, // Optional (iOS only) - always show account picker, even if user is already signed in
       scopes: [ // Optional - additional OAuth scopes
@@ -710,12 +718,33 @@ enum GoogleAuthScopes {
 - Verify your package name matches Google Cloud Console
 - Check SHA-1 fingerprint is correctly added to the Android OAuth client
 - Ensure you're using the **Web application OAuth client ID** (client_type: 3), not the Android OAuth client ID
-- Verify `google-services.json` is in the correct location (`android/app/`)
-- If manually configuring, ensure `androidClientId` is set to your Web OAuth client ID
+- If you pass a client ID to `configure()`, make sure `webClientId` is your Web OAuth client ID
+
+**"no provider dependencies found" / `GetCredentialProviderConfigurationException` on Android**
+- The device has no Google Play services (for example Huawei devices without Google Mobile Services). These devices are not supported; check `GoogleAuth.checkPlayServices()` and fall back to another sign-in method
 
 **2. "SIGN_IN_REQUIRED" error**
 - User needs to sign in first
 - Check if user session has expired
+
+**iOS build fails with "deployment target ... is set to 9.0/10.0, but the range of supported deployment target versions is ..."**
+
+Recent Xcode versions refuse to build pods that declare an old iOS deployment target, which Google Sign-In's dependencies (AppAuth, GTMAppAuth, GTMSessionFetcher) still do. Raise the pod deployment targets in the `post_install` block of your `ios/Podfile`:
+
+```ruby
+post_install do |installer|
+  # ...keep the existing react_native_post_install(...) call
+
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |config|
+      current = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+      if current.nil? || Gem::Version.new(current) < Gem::Version.new(min_ios_version_supported)
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = min_ios_version_supported
+      end
+    end
+  end
+end
+```
 
 **3. iOS URL scheme not working**
 - Verify URL scheme is correctly added to Info.plist
@@ -888,7 +917,7 @@ const App = () => {
     try {
       await GoogleAuth.configure({
         iosClientId: 'YOUR_IOS_CLIENT_ID.apps.googleusercontent.com',
-        androidClientId: 'YOUR_ANDROID_CLIENT_ID.apps.googleusercontent.com',
+        webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com',
         scopes: [GoogleAuthScopes.EMAIL, GoogleAuthScopes.PROFILE]
       });
 
