@@ -80,7 +80,7 @@ For each platform the first existing file wins:
 ### iOS (`Info.plist`)
 
 - `GIDClientID`: the iOS client ID
-- `GIDServerClientID`: the web client ID, when one is known
+- `GIDServerClientID`: the web client ID, only when `webClientId` is passed to the plugin. It becomes the audience (`aud`) of the ID token returned on iOS; without it the audience is the iOS client ID
 - `CFBundleURLTypes`: the Google redirect URL scheme (for example `com.googleusercontent.apps.123-abc`)
 
 ### Android

@@ -258,7 +258,7 @@ What the plugin writes during prebuild:
 
 | Platform | Output |
 |----------|--------|
-| iOS | `GIDClientID`, `GIDServerClientID` (when a web client ID is known) and the Google URL scheme in `Info.plist` |
+| iOS | `GIDClientID` and the Google URL scheme in `Info.plist`, plus `GIDServerClientID` when `webClientId` is passed to the plugin (it then becomes the `aud` of the iOS ID token) |
 | Android | the web client ID as the string resource `google_auth_web_client_id`, read by the native module when `configure()` is called without client IDs |
 
 Client IDs passed to `GoogleAuth.configure()` at runtime always take precedence over the values written by the plugin.

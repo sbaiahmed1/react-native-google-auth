@@ -28,9 +28,10 @@ export type Options = {
   /** iOS OAuth client ID. Auto-detected from GoogleService-Info.plist if omitted. */
   iosClientId?: string;
   /**
-   * Web (server) OAuth client ID. Used as the server client ID on Android
-   * (Credential Manager) and iOS. Auto-detected from google-services.json if
-   * omitted.
+   * Web (server) OAuth client ID. Used as the server client ID for Android
+   * sign-in (Credential Manager); auto-detected from google-services.json if
+   * omitted. When set explicitly it is also written to iOS as
+   * `GIDServerClientID`, which makes it the audience of the iOS ID token.
    */
   webClientId?: string;
   /**
@@ -209,7 +210,8 @@ export const resolveGoogleAuthConfig = (
 };
 
 /**
- * iOS: write GIDClientID / GIDServerClientID and the redirect URL scheme.
+ * iOS: write GIDClientID, the redirect URL scheme and (when `webClientId` is
+ * passed explicitly) GIDServerClientID.
  */
 const withGoogleAuthIOS: ConfigPlugin<Options> = (config, options) => {
   return withInfoPlist(config, (iosConfig) => {
@@ -230,8 +232,10 @@ const withGoogleAuthIOS: ConfigPlugin<Options> = (config, options) => {
     }
 
     iosConfig.modResults.GIDClientID = resolved.iosClientId;
-    if (resolved.webClientId) {
-      iosConfig.modResults.GIDServerClientID = resolved.webClientId;
+    // The server client ID becomes the audience of the iOS ID token, so only
+    // set it when it is asked for explicitly, never from auto-detection.
+    if (options.webClientId) {
+      iosConfig.modResults.GIDServerClientID = options.webClientId;
     }
 
     if (
