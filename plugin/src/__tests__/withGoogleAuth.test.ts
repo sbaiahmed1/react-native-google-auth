@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { compileModsAsync } from 'expo/config-plugins';
+import { compileModsAsync, withInfoPlist } from 'expo/config-plugins';
 import type { ExpoConfig } from 'expo/config';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -69,8 +69,12 @@ const baseConfig = (extra: Partial<ExpoConfig> = {}): ExpoConfig => ({
 });
 
 /** Apply the plugin and evaluate its mods without touching native projects. */
-const introspect = async (props?: any, config: ExpoConfig = baseConfig()) => {
-  const withPlugin = (withGoogleAuth as any)(config, props);
+const introspect = async (
+  props?: any,
+  config: ExpoConfig = baseConfig(),
+  after: (config: ExpoConfig) => ExpoConfig = (c) => c
+) => {
+  const withPlugin = after((withGoogleAuth as any)(config, props));
   const result: any = await compileModsAsync(withPlugin, {
     projectRoot,
     platforms: ['ios', 'android'],
@@ -409,6 +413,27 @@ describe('withGoogleAuth', () => {
     const result = await introspect({ iosClientId: IOS_CLIENT_ID }, config);
 
     expect(result.infoPlist.GIDServerClientID).toBe(WEB_CLIENT_ID);
+  });
+
+  it('removes a generated GIDServerClientID found in an existing native project', async () => {
+    // Mods added later run first, so this one stands in for Expo reading the
+    // existing Info.plist on an incremental prebuild, before the plugin's mod.
+    const existingNativeValues = (config: ExpoConfig) =>
+      withInfoPlist(config, (iosConfig) => {
+        iosConfig.modResults.GIDServerClientID = WEB_CLIENT_ID;
+        iosConfig.modResults[IOS_GENERATED_MARKER_KEY] = WEB_CLIENT_ID;
+        return iosConfig;
+      });
+
+    const result = await introspect(
+      { iosClientId: IOS_CLIENT_ID },
+      baseConfig(),
+      existingNativeValues
+    );
+
+    expect(result.infoPlist.GIDClientID).toBe(IOS_CLIENT_ID);
+    expect(result.infoPlist.GIDServerClientID).toBeUndefined();
+    expect(result.infoPlist[IOS_GENERATED_MARKER_KEY]).toBeUndefined();
   });
 
   it('leaves the project untouched when nothing can be resolved', async () => {
