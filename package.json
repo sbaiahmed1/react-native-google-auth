@@ -128,7 +128,8 @@
     }
   },
   "resolutions": {
-    "release-it/undici": "^7.30.1"
+    "release-it/undici": "^7.30.1",
+    "@expo/fingerprint/minimatch": "^11.0.18"
   },
   "workspaces": [
     "example",
