@@ -11,9 +11,11 @@ on:
     branches:
       - 'release/**'
 
-# One release at a time, whatever the branch, so two versions cannot publish out of order.
+# One run at a time per release branch. A group shared by all branches would drop a pending
+# release when a third one is pushed; the publish step keeps `latest` on the newest version
+# instead.
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -61,9 +63,26 @@ jobs:
             exit 1
           fi
 
+          # Is the version on npm? 0: yes, 1: no (npm answers E404), 2: the request failed.
+          # A failed request must stop the run: treating it as "not published" could release
+          # the same version twice.
+          npm_has_version() {
+            local out
+            if out="$(npm view "$1" version 2>&1)"; then
+              if [ -n "$out" ]; then return 0; else return 1; fi
+            fi
+            if grep -q 'E404' <<<"$out"; then return 1; fi
+            echo "$out"
+            return 2
+          }
           name="$(jq -r .name package.json)"
-          if npm view "$name@$version" version >/dev/null 2>&1; then
+          rc=0
+          npm_has_version "$name@$version" || rc=$?
+          if [ "$rc" = 0 ]; then
             echo "::error::$name@$version is already on npm. Push a release branch with a newer version."
+            exit 1
+          elif [ "$rc" != 1 ]; then
+            echo "::error::Could not ask npm whether $name@$version exists. Re-run when the registry answers."
             exit 1
           fi
 
@@ -178,8 +197,13 @@ jobs:
           name="$(node -p "require('./package.json').name")"
           # A stable version older than the one npm serves as `latest` (a patch for an earlier
           # line) must not take `latest` back. It gets its own tag, e.g. release-1.4.
+          # A failed lookup stops the run instead of guessing: the tag is already pushed, so
+          # re-running publishes it once the registry answers.
           if [ "$tag" = latest ]; then
-            current="$(npm view "$name" dist-tags.latest 2>/dev/null || true)"
+            if ! current="$(npm view "$name" dist-tags.latest)"; then
+              echo "::error::Could not read the current latest version of $name from npm. Re-run the job."
+              exit 1
+            fi
             if [ -n "$current" ] && [ "$current" != "$VERSION" ] && \
                [ "$(printf '%s\n%s\n' "$current" "$VERSION" | sort -V | tail -n 1)" = "$current" ]; then
               tag="release-${VERSION%.*}"
@@ -190,8 +214,22 @@ jobs:
             echo "::error::package.json is not at $VERSION."
             exit 1
           fi
-          if npm view "$name@$VERSION" version >/dev/null 2>&1; then
+          npm_has_version() {
+            local out
+            if out="$(npm view "$1" version 2>&1)"; then
+              if [ -n "$out" ]; then return 0; else return 1; fi
+            fi
+            if grep -q 'E404' <<<"$out"; then return 1; fi
+            echo "$out"
+            return 2
+          }
+          rc=0
+          npm_has_version "$name@$VERSION" || rc=$?
+          if [ "$rc" = 0 ]; then
             echo "::error::$name@$VERSION is already on npm."
+            exit 1
+          elif [ "$rc" != 1 ]; then
+            echo "::error::Could not ask npm whether $name@$VERSION exists. Re-run the job."
             exit 1
           fi
           npm publish --tag "$tag" --ignore-scripts
