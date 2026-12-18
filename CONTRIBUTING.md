@@ -151,13 +151,15 @@ Our pre-commit hooks verify that the linter and tests pass when committing.
 
 ### Publishing to npm
 
-We use [release-it](https://github.com/release-it/release-it) to make it easier to publish new versions. It handles common tasks like bumping version based on semver, creating tags and releases etc.
+Releases are a manual step that runs in GitHub Actions. Pushing to `main` does not release anything.
 
-To publish new versions, run the following:
+1. Make sure the commits on `main` follow [Conventional Commits](https://www.conventionalcommits.org/en). They become the changelog: `feat:` under Features, `fix:` under Bug Fixes, `perf:`, `revert:` and `docs:` in their own sections, and `BREAKING CHANGE` footers at the top. `chore:`, `ci:`, `test:`, `build:`, `refactor:` and `style:` commits are left out.
+2. On GitHub, open **Actions > Release > Run workflow** on `main` and pick the version bump (`patch`, `minor` or `major`). `prerelease` releases the next beta, published under the npm tag `beta`. To release a specific version instead, type it in **Exact version** (for example `1.4.0`); it overrides the bump. Tick **Dry run** first to see the version and changelog without changing anything.
+3. The workflow runs lint, typecheck and tests, builds the package, then runs `yarn release` ([release-it](https://github.com/release-it/release-it)). That bumps `package.json`, updates `CHANGELOG.md`, commits and tags `vx.y.z` on `main`, and creates the GitHub release with the changelog as its notes. Only after the push to `main` succeeds does it publish to npm, so a release that cannot be pushed (for example because a pull request was merged during the run) publishes nothing; run it again.
 
-```sh
-yarn release
-```
+If the npm publish fails after the push, the release commit and tag are already on `main`. Run the workflow again with **Exact version** set to that version: it checks out that version's tag, runs the checks and the build on it, and only publishes it, so pull requests merged in the meantime are not included.
+
+Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored in the repository. The package's trusted publisher on npmjs.com must point at this repository and the `release.yml` workflow.
 
 ### Scripts
 
