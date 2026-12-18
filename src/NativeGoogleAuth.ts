@@ -48,8 +48,11 @@ export enum GoogleAuthScopes {
 
 export interface ConfigureParams {
   /**
-   * Web client ID from Google Cloud Console
-   * Used for server-side verification and Android fallback
+   * Web application client ID from Google Cloud Console.
+   * Used as the server client ID for Android sign-in (Credential Manager)
+   * and for server-side verification on iOS.
+   * If not provided on Android, it is detected from the
+   * `google_auth_web_client_id` / `default_web_client_id` string resources.
    */
   webClientId?: string;
 
@@ -62,8 +65,9 @@ export interface ConfigureParams {
   iosClientId?: string;
 
   /**
-   * Android client ID from Google Cloud Console
-   * Preferred for Android platform
+   * @deprecated Use `webClientId`. Kept for backwards compatibility: when set,
+   * it must contain the Web application client ID (not the Android OAuth
+   * client ID), and `webClientId` takes precedence when both are provided.
    */
   androidClientId?: string;
 
