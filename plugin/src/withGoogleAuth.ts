@@ -1,319 +1,490 @@
-import { appendScheme } from '@expo/config-plugins/build/ios/Scheme';
 import type { ExpoConfig } from 'expo/config';
 import {
   type ConfigPlugin,
   AndroidConfig,
   IOSConfig,
+  WarningAggregator,
   createRunOncePlugin,
-  withPlugins,
-  withInfoPlist,
   withAndroidManifest,
+  withDangerousMod,
+  withInfoPlist,
+  withStringsXml,
 } from 'expo/config-plugins';
 import * as fs from 'fs';
 import * as path from 'path';
 
-const pkg = require('react-native-google-auth/package.json');
+const pkg = require('../../package.json');
 
-type Options = {
-  iosClientId?: string; // iOS OAuth client ID
-  androidClientId?: string; // Android OAuth client ID
-  iosUrlScheme?: string; // iOS URL scheme (auto-extracted from iosClientId if not provided)
-  googleServicesFile?: string; // Path to google-services.json (default: './google-services.json')
-  iosGoogleServicesFile?: string; // Path to GoogleService-Info.plist (default: './GoogleService-Info.plist')
+const PLUGIN_NAME = 'react-native-google-auth';
+const CLIENT_ID_SUFFIX = '.apps.googleusercontent.com';
+
+/**
+ * Name of the Android string resource the native module reads the web
+ * (server) client ID from. Keep in sync with GoogleAuthModule.kt.
+ */
+export const ANDROID_WEB_CLIENT_ID_RESOURCE = 'google_auth_web_client_id';
+
+/**
+ * Markers recording the value this plugin wrote, so that a later prebuild can
+ * remove a value it generated (when the option is dropped) without touching a
+ * value that was added by hand or by another plugin.
+ */
+export const ANDROID_GENERATED_MARKER_RESOURCE =
+  'google_auth_web_client_id_generated';
+export const IOS_GENERATED_MARKER_KEY = 'GoogleAuthGeneratedServerClientID';
+
+export type Options = {
+  /** iOS OAuth client ID. Auto-detected from GoogleService-Info.plist if omitted. */
+  iosClientId?: string;
+  /**
+   * Web (server) OAuth client ID. Used as the server client ID for Android
+   * sign-in (Credential Manager); auto-detected from google-services.json if
+   * omitted. When set explicitly it is also written to iOS as
+   * `GIDServerClientID`, which makes it the audience of the iOS ID token.
+   */
+  webClientId?: string;
+  /**
+   * @deprecated Android sign-in is configured with the **web** client ID. This
+   * option is not written to the native project; use `webClientId` instead.
+   */
+  androidClientId?: string;
+  /** iOS URL scheme. Defaults to the reversed iOS client ID. */
+  iosUrlScheme?: string;
+  /** Path to google-services.json, relative to the project root. */
+  googleServicesFile?: string;
+  /** Path to GoogleService-Info.plist, relative to the project root. */
+  iosGoogleServicesFile?: string;
+};
+
+type ResolvedConfig = {
+  iosClientId?: string;
+  webClientId?: string;
+  iosUrlScheme?: string;
+  /** Absolute path of an existing google-services.json, if any. */
+  androidServicesFile?: string;
+  /** Absolute path of an existing GoogleService-Info.plist, if any. */
+  iosServicesFile?: string;
 };
 
 function validateOptions(options: Options) {
-  const messagePrefix = `react-native-google-auth config plugin`;
-
-  if (
-    options?.iosClientId &&
-    !options.iosClientId.endsWith('.apps.googleusercontent.com')
-  ) {
-    throw new Error(
-      `${messagePrefix}: \`iosClientId\` must end with ".apps.googleusercontent.com": ${JSON.stringify(
-        options
-      )}`
-    );
+  for (const key of ['iosClientId', 'webClientId'] as const) {
+    const value = options[key];
+    if (value != null && !String(value).endsWith(CLIENT_ID_SUFFIX)) {
+      throw new Error(
+        `${PLUGIN_NAME} config plugin: \`${key}\` must end with "${CLIENT_ID_SUFFIX}", got ${JSON.stringify(value)}`
+      );
+    }
   }
 }
 
 /**
- * Helper function to copy files with error handling
+ * Convert an iOS client ID to the URL scheme Google Sign-In redirects to.
+ * e.g. "123-abc.apps.googleusercontent.com" -> "com.googleusercontent.apps.123-abc"
  */
-const copyFileWithErrorHandling = (
-  sourcePath: string,
-  destinationPath: string,
-  fileName: string
-): boolean => {
-  try {
-    if (fs.existsSync(sourcePath)) {
-      const destinationDir = path.dirname(destinationPath);
-      if (!fs.existsSync(destinationDir)) {
-        fs.mkdirSync(destinationDir, { recursive: true });
-      }
-      fs.copyFileSync(sourcePath, destinationPath);
-      return true;
-    } else {
-      console.warn(`⚠️ Source file not found: ${sourcePath}`);
-      return false;
-    }
-  } catch (error) {
-    console.error(`❌ Failed to copy ${fileName}:`, error);
-    return false;
-  }
-};
-
-/**
- * Helper function to check if URL scheme already exists in Info.plist
- */
-const hasExistingUrlScheme = (infoPlist: any, scheme: string): boolean => {
-  const urlTypes = infoPlist.CFBundleURLTypes || [];
-  return urlTypes.some((urlType: any) => {
-    const schemes = urlType.CFBundleURLSchemes || [];
-    return schemes.includes(scheme);
-  });
-};
-
-/**
- * Helper function to extract client ID from GoogleService-Info.plist
- */
-const getIosClientIdFromPlist = (
-  projectRoot: string,
-  plistPath?: string
-): string | null => {
-  try {
-    const defaultPath = path.join(projectRoot, 'GoogleService-Info.plist');
-    const filePath = plistPath
-      ? path.join(projectRoot, plistPath)
-      : defaultPath;
-
-    if (fs.existsSync(filePath)) {
-      const plistContent = fs.readFileSync(filePath, 'utf8');
-      const clientIdMatch = plistContent.match(
-        /<key>CLIENT_ID<\/key>\s*<string>([^<]+)<\/string>/
-      );
-      return clientIdMatch && clientIdMatch[1] ? clientIdMatch[1] : null;
-    }
-  } catch (error) {
-    console.warn('⚠️ Could not read GoogleService-Info.plist:', error);
-  }
-  return null;
-};
-
-/**
- * Helper function to check if INTERNET permission already exists in Android manifest
- */
-const hasInternetPermission = (permissions: any[]): boolean => {
-  return permissions.some(
-    (permission: any) =>
-      permission.$['android:name'] === 'android.permission.INTERNET'
-  );
-};
-
-/**
- * Helper function to extract client ID from google-services.json
- */
-const getAndroidClientIdFromJson = (
-  projectRoot: string,
-  jsonPath?: string
-): string | null => {
-  try {
-    const defaultPath = path.join(projectRoot, 'google-services.json');
-    const filePath = jsonPath ? path.join(projectRoot, jsonPath) : defaultPath;
-
-    if (fs.existsSync(filePath)) {
-      const jsonContent = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-      const androidClient = jsonContent.client?.find(
-        (client: any) => client.client_info?.android_client_info
-      );
-      return (
-        androidClient?.oauth_client?.find(
-          (oauth: any) => oauth.client_type === 1
-        )?.client_id || null
-      );
-    }
-  } catch (error) {
-    console.warn('⚠️ Could not read google-services.json:', error);
-  }
-  return null;
-};
-
-/**
- * Helper function to convert iOS client ID to URL scheme
- * Reverses the client ID to create the proper URL scheme
- * e.g., "123456789.apps.googleusercontent.com" -> "com.googleusercontent.apps.123456789"
- */
-const getUrlSchemeFromClientId = (clientId: string): string => {
+export const getUrlSchemeFromClientId = (clientId: string): string => {
   return clientId.split('.').reverse().join('.');
 };
 
 /**
- * Configure iOS for Google Sign-In
+ * Return the first existing file among the candidates (relative to the
+ * project root), as an absolute path.
+ */
+const findExistingFile = (
+  projectRoot: string,
+  candidates: (string | undefined | null)[]
+): string | undefined => {
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const filePath = path.resolve(projectRoot, candidate);
+    if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+      return filePath;
+    }
+  }
+  return undefined;
+};
+
+const readPlistString = (contents: string, key: string): string | undefined => {
+  const match = contents.match(
+    new RegExp(`<key>${key}</key>\\s*<string>([^<]+)</string>`)
+  );
+  return match?.[1]?.trim() || undefined;
+};
+
+/**
+ * Read CLIENT_ID / REVERSED_CLIENT_ID from a GoogleService-Info.plist.
+ */
+export const readIosServicesFile = (
+  filePath: string
+): { clientId?: string; reversedClientId?: string } => {
+  try {
+    const contents = fs.readFileSync(filePath, 'utf8');
+    return {
+      clientId: readPlistString(contents, 'CLIENT_ID'),
+      reversedClientId: readPlistString(contents, 'REVERSED_CLIENT_ID'),
+    };
+  } catch {
+    return {};
+  }
+};
+
+/**
+ * Find the web (server) client ID in a google-services.json.
+ *
+ * In that file `client_type: 3` is a web client and `client_type: 1` is an
+ * Android client. Credential Manager needs the web client ID.
+ * When `packageName` is given, the matching Android app entry is preferred.
+ */
+export const readWebClientIdFromServicesJson = (
+  filePath: string,
+  packageName?: string
+): string | undefined => {
+  try {
+    const json = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const clients: any[] = Array.isArray(json?.client) ? json.client : [];
+    const matching = clients.filter(
+      (client) =>
+        packageName != null &&
+        client?.client_info?.android_client_info?.package_name === packageName
+    );
+
+    for (const client of [...matching, ...clients]) {
+      const candidates: any[] = [
+        ...(Array.isArray(client?.oauth_client) ? client.oauth_client : []),
+        ...(Array.isArray(
+          client?.services?.appinvite_service?.other_platform_oauth_client
+        )
+          ? client.services.appinvite_service.other_platform_oauth_client
+          : []),
+      ];
+      const web = candidates.find(
+        (oauth) => oauth?.client_type === 3 && oauth?.client_id
+      );
+      if (web) {
+        return web.client_id;
+      }
+    }
+  } catch {
+    // Invalid or unreadable file: treated as "not found".
+  }
+  return undefined;
+};
+
+/**
+ * Work out client IDs and file locations from the plugin options, the Expo
+ * config (`ios.googleServicesFile` / `android.googleServicesFile`) and the
+ * conventional files in the project root.
+ */
+export const resolveGoogleAuthConfig = (
+  config: Pick<ExpoConfig, 'ios' | 'android'>,
+  options: Options,
+  projectRoot: string
+): ResolvedConfig => {
+  const iosServicesFile = findExistingFile(projectRoot, [
+    options.iosGoogleServicesFile,
+    config.ios?.googleServicesFile,
+    'GoogleService-Info.plist',
+  ]);
+  const androidServicesFile = findExistingFile(projectRoot, [
+    options.googleServicesFile,
+    config.android?.googleServicesFile,
+    'google-services.json',
+  ]);
+
+  const iosFile = iosServicesFile ? readIosServicesFile(iosServicesFile) : {};
+  const iosClientId = options.iosClientId || iosFile.clientId;
+  const webClientId =
+    options.webClientId ||
+    (androidServicesFile
+      ? readWebClientIdFromServicesJson(
+          androidServicesFile,
+          config.android?.package
+        )
+      : undefined);
+
+  const iosUrlScheme =
+    options.iosUrlScheme ||
+    (iosClientId
+      ? // Only trust REVERSED_CLIENT_ID when the client ID came from the same file.
+        (!options.iosClientId && iosFile.reversedClientId) ||
+        getUrlSchemeFromClientId(iosClientId)
+      : undefined);
+
+  return {
+    iosClientId,
+    webClientId,
+    iosUrlScheme,
+    androidServicesFile,
+    iosServicesFile,
+  };
+};
+
+/**
+ * Set or clean up `GIDServerClientID` in an Info.plist.
+ *
+ * The server client ID becomes the audience of the iOS ID token, so it is only
+ * written for an explicit `webClientId`, never from auto-detection. When the
+ * option is removed, the value an earlier prebuild generated is dropped, unless
+ * it was changed since or the app defines it itself (`definedByApp`). A value
+ * this plugin did not write is left alone.
+ */
+export const updateServerClientId = <T extends Record<string, any>>(
+  infoPlist: T,
+  webClientId: string | undefined,
+  definedByApp: boolean
+): T => {
+  const result: Record<string, any> = { ...infoPlist };
+  const generated = result[IOS_GENERATED_MARKER_KEY];
+  if (webClientId) {
+    result.GIDServerClientID = webClientId;
+    result[IOS_GENERATED_MARKER_KEY] = webClientId;
+  } else if (generated != null) {
+    if (result.GIDServerClientID === generated && !definedByApp) {
+      delete result.GIDServerClientID;
+    }
+    delete result[IOS_GENERATED_MARKER_KEY];
+  }
+  return result as T;
+};
+
+/**
+ * iOS: write GIDClientID, the redirect URL scheme and (when `webClientId` is
+ * passed explicitly) GIDServerClientID.
  */
 const withGoogleAuthIOS: ConfigPlugin<Options> = (config, options) => {
   return withInfoPlist(config, (iosConfig) => {
-    // Copy GoogleService-Info.plist to iOS directory
-    const { projectRoot } = iosConfig.modRequest;
-    const iosGoogleServicesPath = options.iosGoogleServicesFile
-      ? path.join(projectRoot, options.iosGoogleServicesFile)
-      : path.join(projectRoot, 'GoogleService-Info.plist');
-
-    const iosDestinationPath = path.join(
-      projectRoot,
-      'ios',
-      'GoogleService-Info.plist'
+    const resolved = resolveGoogleAuthConfig(
+      iosConfig,
+      options,
+      iosConfig.modRequest.projectRoot
     );
 
-    copyFileWithErrorHandling(
-      iosGoogleServicesPath,
-      iosDestinationPath,
-      'GoogleService-Info.plist'
+    iosConfig.modResults = updateServerClientId(
+      iosConfig.modResults,
+      options.webClientId,
+      iosConfig.ios?.infoPlist?.GIDServerClientID != null
     );
 
-    // Determine iOS client ID
-    let { iosClientId } = options;
-    if (!iosClientId) {
-      iosClientId =
-        getIosClientIdFromPlist(
-          iosConfig.modRequest.projectRoot,
-          options.iosGoogleServicesFile
-        ) || undefined;
+    if (!resolved.iosClientId) {
+      WarningAggregator.addWarningIOS(
+        PLUGIN_NAME,
+        'No iOS client ID found, so Google Sign-In was not configured for iOS. ' +
+          'Pass `iosClientId` to the plugin, or add GoogleService-Info.plist to the project root ' +
+          '(or set `ios.googleServicesFile` / the `iosGoogleServicesFile` plugin option).'
+      );
+      return iosConfig;
     }
 
-    if (iosClientId) {
-      // Add GIDClientID to Info.plist
-      iosConfig.modResults.GIDClientID = iosClientId;
+    iosConfig.modResults.GIDClientID = resolved.iosClientId;
 
-      // Add URL scheme
-      const urlScheme =
-        options.iosUrlScheme || getUrlSchemeFromClientId(iosClientId);
-      if (urlScheme) {
-        // Check if the URL scheme already exists to prevent duplicates
-        if (!hasExistingUrlScheme(iosConfig.modResults, urlScheme)) {
-          iosConfig.modResults = appendScheme(urlScheme, iosConfig.modResults);
-        }
-      }
+    if (
+      resolved.iosUrlScheme &&
+      !IOSConfig.Scheme.hasScheme(resolved.iosUrlScheme, iosConfig.modResults)
+    ) {
+      iosConfig.modResults = IOSConfig.Scheme.appendScheme(
+        resolved.iosUrlScheme,
+        iosConfig.modResults
+      );
     }
 
     return iosConfig;
   });
 };
 
+type StringsXml = AndroidConfig.Resources.ResourceXML;
+
 /**
- * Configure Android for Google Sign-In
+ * Set or clean up the web client ID in strings.xml.
+ *
+ * Without a web client ID, the value an earlier prebuild generated is removed
+ * (unless it was edited by hand since), and a value this plugin did not write
+ * is left alone. `missing` is true when no client ID is left in the file.
  */
-const withGoogleAuthAndroid: ConfigPlugin<Options> = (config, options) => {
-  return withAndroidManifest(config, (androidConfig) => {
-    // Copy google-services.json to Android app directory
-    const { projectRoot } = androidConfig.modRequest;
-    const androidGoogleServicesPath = options.googleServicesFile
-      ? path.join(projectRoot, options.googleServicesFile)
-      : path.join(projectRoot, 'google-services.json');
+export const updateAndroidWebClientId = (
+  strings: StringsXml,
+  webClientId: string | undefined
+): { strings: StringsXml; missing: boolean } => {
+  const findString = (name: string) =>
+    strings.resources?.string?.find((item) => item.$?.name === name)?._;
 
-    const androidDestinationPath = path.join(
-      projectRoot,
-      'android',
-      'app',
-      'google-services.json'
+  if (webClientId) {
+    return {
+      strings: AndroidConfig.Strings.setStringItem(
+        [ANDROID_WEB_CLIENT_ID_RESOURCE, ANDROID_GENERATED_MARKER_RESOURCE].map(
+          (name) =>
+            AndroidConfig.Resources.buildResourceItem({
+              name,
+              value: webClientId,
+              translatable: false,
+            })
+        ),
+        strings
+      ),
+      missing: false,
+    };
+  }
+
+  const existing = findString(ANDROID_WEB_CLIENT_ID_RESOURCE);
+  const generated = findString(ANDROID_GENERATED_MARKER_RESOURCE);
+  let result = strings;
+  if (generated != null) {
+    if (existing === generated) {
+      result = AndroidConfig.Strings.removeStringItem(
+        ANDROID_WEB_CLIENT_ID_RESOURCE,
+        result
+      );
+    }
+    result = AndroidConfig.Strings.removeStringItem(
+      ANDROID_GENERATED_MARKER_RESOURCE,
+      result
+    );
+  }
+  return {
+    strings: result,
+    missing: existing == null || existing === generated,
+  };
+};
+
+/**
+ * Android: write the web client ID to a string resource read by the native module.
+ */
+const withGoogleAuthAndroidStrings: ConfigPlugin<Options> = (
+  config,
+  options
+) => {
+  return withStringsXml(config, (androidConfig) => {
+    const resolved = resolveGoogleAuthConfig(
+      androidConfig,
+      options,
+      androidConfig.modRequest.projectRoot
     );
 
-    copyFileWithErrorHandling(
-      androidGoogleServicesPath,
-      androidDestinationPath,
-      'google-services.json'
+    const { strings, missing } = updateAndroidWebClientId(
+      androidConfig.modResults,
+      resolved.webClientId
     );
-
-    // Determine Android client ID
-    let { androidClientId } = options;
-    if (!androidClientId) {
-      androidClientId =
-        getAndroidClientIdFromJson(
-          androidConfig.modRequest.projectRoot,
-          options.googleServicesFile
-        ) || undefined;
+    androidConfig.modResults = strings;
+    if (missing) {
+      WarningAggregator.addWarningAndroid(
+        PLUGIN_NAME,
+        'No web client ID found, so no client ID was written to the Android project. ' +
+          'Pass `webClientId` to the plugin (or to `GoogleAuth.configure()` at runtime), ' +
+          'or add a google-services.json that contains a web OAuth client (client_type 3).'
+      );
     }
-
-    // Add INTERNET permission if not already present
-    const permissions =
-      androidConfig.modResults.manifest['uses-permission'] || [];
-
-    if (!hasInternetPermission(permissions)) {
-      permissions.push({
-        $: { 'android:name': 'android.permission.INTERNET' },
-      });
-      androidConfig.modResults.manifest['uses-permission'] = permissions;
-    }
-
     return androidConfig;
   });
 };
 
 /**
- * Google Sign-In configuration without Firebase
+ * Android: make sure the INTERNET permission is present.
  */
-const withGoogleAuthWithoutFirebase: ConfigPlugin<Options> = (
-  config: ExpoConfig,
-  options
-) => {
-  validateOptions(options);
-  return withPlugins(config, [
-    // iOS Configuration
-    (cfg) => withGoogleAuthIOS(cfg, options),
-    // Android Configuration
-    (cfg) => withGoogleAuthAndroid(cfg, options),
+const withGoogleAuthAndroidManifest: ConfigPlugin = (config) => {
+  return withAndroidManifest(config, (androidConfig) => {
+    const manifest = androidConfig.modResults.manifest;
+    const permissions = manifest['uses-permission'] || [];
+    const hasInternet = permissions.some(
+      (permission) =>
+        permission.$?.['android:name'] === 'android.permission.INTERNET'
+    );
+    if (!hasInternet) {
+      permissions.push({
+        $: { 'android:name': 'android.permission.INTERNET' },
+      });
+      manifest['uses-permission'] = permissions;
+    }
+    return androidConfig;
+  });
+};
+
+/**
+ * Copy google-services.json into `<android project>/app`. Returns the
+ * destination path, or undefined when there was nothing to copy.
+ */
+export const copyGoogleServicesJson = (
+  sourceFile: string | undefined,
+  platformProjectRoot: string
+): string | undefined => {
+  if (!sourceFile) {
+    return undefined;
+  }
+  const destination = path.join(
+    platformProjectRoot,
+    'app',
+    'google-services.json'
+  );
+  if (path.resolve(destination) !== path.resolve(sourceFile)) {
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.copyFileSync(sourceFile, destination);
+  }
+  return destination;
+};
+
+/**
+ * Android: copy google-services.json into android/app so that projects which
+ * apply the Google Services Gradle plugin themselves can find it.
+ * (When `android.googleServicesFile` is set, Expo already does this.)
+ */
+const withGoogleServicesJsonCopy: ConfigPlugin<Options> = (config, options) => {
+  return withDangerousMod(config, [
+    'android',
+    (androidConfig) => {
+      const { projectRoot, platformProjectRoot } = androidConfig.modRequest;
+      const resolved = resolveGoogleAuthConfig(
+        androidConfig,
+        options,
+        projectRoot
+      );
+      copyGoogleServicesJson(resolved.androidServicesFile, platformProjectRoot);
+      return androidConfig;
+    },
   ]);
 };
 
 /**
- * Add Google Sign-In URL scheme to iOS Info.plist
+ * Add the Google Sign-In URL scheme to the iOS Info.plist.
  */
 export const withGoogleUrlScheme: ConfigPlugin<Options> = (config, options) => {
   return withInfoPlist(config, (iosConfig) => {
     const urlScheme =
-      options.iosUrlScheme ||
-      (options.iosClientId
+      options?.iosUrlScheme ||
+      (options?.iosClientId
         ? getUrlSchemeFromClientId(options.iosClientId)
         : null);
 
-    if (urlScheme) {
-      // Check if the URL scheme already exists to prevent duplicates
-      if (!hasExistingUrlScheme(iosConfig.modResults, urlScheme)) {
-        iosConfig.modResults = appendScheme(urlScheme, iosConfig.modResults);
-      }
+    if (
+      urlScheme &&
+      !IOSConfig.Scheme.hasScheme(urlScheme, iosConfig.modResults)
+    ) {
+      iosConfig.modResults = IOSConfig.Scheme.appendScheme(
+        urlScheme,
+        iosConfig.modResults
+      );
     }
     return iosConfig;
   });
 };
 
 /**
- * Apply google-signin configuration for Expo SDK 47+ projects. This plugin reads information from the Firebase config file.
+ * Config plugin for react-native-google-auth.
+ *
+ * Works with or without options: client IDs are taken from the options when
+ * given, otherwise detected from GoogleService-Info.plist / google-services.json
+ * (plugin options, then `ios.googleServicesFile` / `android.googleServicesFile`,
+ * then the project root).
  */
-const withGoogleAuth: ConfigPlugin = (config: ExpoConfig) => {
-  return withPlugins(config, [
-    // Android
-    AndroidConfig.GoogleServices.withClassPath,
-    AndroidConfig.GoogleServices.withApplyPlugin,
-    AndroidConfig.GoogleServices.withGoogleServicesFile,
+const withGoogleAuth: ConfigPlugin<Options | void> = (config, props) => {
+  const options: Options = props ?? {};
+  validateOptions(options);
 
-    // iOS
-    IOSConfig.Google.withGoogle,
-    IOSConfig.Google.withGoogleServicesFile,
-  ]);
+  config = withGoogleAuthIOS(config, options);
+  config = withGoogleAuthAndroidStrings(config, options);
+  config = withGoogleAuthAndroidManifest(config);
+  config = withGoogleServicesJsonCopy(config, options);
+  return config;
 };
 
-const withGoogleAuthRoot: ConfigPlugin<Options | void> = (
-  config: ExpoConfig,
-  options
-) => {
-  const result = options
-    ? withGoogleAuthWithoutFirebase(config, options)
-    : withGoogleAuth(config);
-
-  return result;
-};
-
-export default createRunOncePlugin<Options>(
-  withGoogleAuthRoot,
+export default createRunOncePlugin<Options | void>(
+  withGoogleAuth,
   pkg.name,
   pkg.version
 );

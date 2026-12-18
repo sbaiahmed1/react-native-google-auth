@@ -105,7 +105,7 @@ if (response.type === 'success') {
 
 #### Prerequisites
 
-- Expo SDK 49+ (recommended)
+- Expo SDK 52 or newer
 - Expo Development Build configured
 - EAS CLI installed: `npm install -g @expo/eas-cli` or local dev server
 
@@ -128,7 +128,7 @@ Add the plugin to your `app.json` or `app.config.js`:
         "react-native-google-auth",
         {
           "iosClientId": "YOUR_IOS_CLIENT_ID.apps.googleusercontent.com",
-          "androidClientId": "YOUR_ANDROID_CLIENT_ID.apps.googleusercontent.com"
+          "webClientId": "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com"
         }
       ]
     ]
@@ -136,13 +136,17 @@ Add the plugin to your `app.json` or `app.config.js`:
 }
 ```
 
-**Alternative: Automatic Configuration (Recommended)**
+> Android sign-in (Credential Manager) uses the **Web application** OAuth client ID, so the plugin takes `webClientId` rather than an Android client ID.
+
+**Alternative: Automatic Configuration**
 
 Place your Google configuration files in your project root and let the plugin auto-detect them:
 
 1. Download `GoogleService-Info.plist` from Firebase Console (iOS)
 2. Download `google-services.json` from Firebase Console (Android)
 3. Place both files in your project root (same level as `app.json`)
+
+The plugin reads the iOS client ID from `GoogleService-Info.plist` and the web client ID from `google-services.json` (the OAuth client with `client_type: 3`). If you already set `ios.googleServicesFile` / `android.googleServicesFile` in your Expo config, those paths are used instead of the project root.
 
 ```json
 {
@@ -154,34 +158,20 @@ Place your Google configuration files in your project root and let the plugin au
 }
 ```
 
-#### Step 3: Configure Platform-Specific Settings
+#### Step 3: Set Your App Identifiers
 
-**iOS Configuration in app.json:**
-
-```json
-{
-  "expo": {
-    "ios": {
-      "bundleIdentifier": "com.yourcompany.yourapp",
-      "infoPlist": {
-        "GIDClientID": "YOUR_IOS_CLIENT_ID.apps.googleusercontent.com"
-      }
-    }
-  }
-}
-```
-
-**Android Configuration in app.json:**
+Make sure `ios.bundleIdentifier` and `android.package` match the identifiers registered for your OAuth clients:
 
 ```json
 {
   "expo": {
-    "android": {
-      "package": "com.yourcompany.yourapp"
-    }
+    "ios": { "bundleIdentifier": "com.yourcompany.yourapp" },
+    "android": { "package": "com.yourcompany.yourapp" }
   }
 }
 ```
+
+Run `npx expo prebuild` (or create a new build) after changing the plugin configuration. If the plugin cannot find a client ID it prints a warning during prebuild.
 
 #### Step 4: Create Development Build
 
@@ -256,12 +246,22 @@ The config plugin accepts the following options:
 
 ```typescript
 interface GoogleAuthPluginOptions {
-  iosClientId?: string;              // iOS OAuth client ID
-  androidClientId?: string;          // Android OAuth client ID
+  iosClientId?: string;              // iOS OAuth client ID (default: CLIENT_ID from GoogleService-Info.plist)
+  webClientId?: string;              // Web OAuth client ID (default: web client from google-services.json)
+  iosUrlScheme?: string;             // iOS URL scheme (default: reversed iOS client ID)
   googleServicesFile?: string;       // Path to google-services.json (default: './google-services.json')
   iosGoogleServicesFile?: string;    // Path to GoogleService-Info.plist (default: './GoogleService-Info.plist')
 }
 ```
+
+What the plugin writes during prebuild:
+
+| Platform | Output |
+|----------|--------|
+| iOS | `GIDClientID` and the Google URL scheme in `Info.plist`, plus `GIDServerClientID` when `webClientId` is passed to the plugin (it then becomes the `aud` of the iOS ID token) |
+| Android | the web client ID as the string resource `google_auth_web_client_id`, read by the native module when `configure()` is called without client IDs |
+
+Client IDs passed to `GoogleAuth.configure()` at runtime always take precedence over the values written by the plugin.
 
 **Example with custom file paths:**
 
@@ -695,7 +695,7 @@ enum GoogleAuthScopes {
 - Verify the client IDs include the full `.apps.googleusercontent.com` suffix
 
 **3. Build fails with Google Auth**
-- Make sure you're using Expo SDK 49+
+- Make sure you're using Expo SDK 52 or newer
 - Clear your build cache: `eas build --clear-cache`
 - Verify `google-services.json` and `GoogleService-Info.plist` are in the project root
 

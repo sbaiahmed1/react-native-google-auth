@@ -65,9 +65,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.TURBO_CACHE_DIR }}
-          key: ${{ runner.os }}-turborepo-android-${{ hashFiles('yarn.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-turborepo-android-
+          # turbo only hashes files inside the example workspace, so the library's
+          # own sources are part of the cache key: a change to them must rebuild.
+          key: ${{ runner.os }}-turborepo-android-${{ hashFiles('yarn.lock', 'package.json', 'android/**', 'src/**', 'example/package.json', 'example/android/**') }}
 
       - name: Check turborepo cache for Android
         run: |
@@ -123,9 +123,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.TURBO_CACHE_DIR }}
-          key: ${{ runner.os }}-turborepo-ios-${{ hashFiles('yarn.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-turborepo-ios-
+          # turbo only hashes files inside the example workspace, so the library's
+          # own sources are part of the cache key: a change to them must rebuild.
+          key: ${{ runner.os }}-turborepo-ios-${{ hashFiles('yarn.lock', 'package.json', '*.podspec', 'ios/**', 'src/**', 'example/package.json', 'example/ios/Podfile', 'example/ios/Podfile.lock', 'example/ios/GoogleAuthExample/**') }}
       - name: Check turborepo cache for iOS
         run: |
           TURBO_CACHE_STATUS=$(node -p "($(yarn turbo run build:ios --cache-dir="${{ env.TURBO_CACHE_DIR }}" --dry=json)).tasks.find(t => t.task === 'build:ios').cache.status")
