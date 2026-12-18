@@ -67,7 +67,7 @@ export interface ConfigureParams {
   /**
    * @deprecated Use `webClientId`. Kept for backwards compatibility: when set,
    * it must contain the Web application client ID (not the Android OAuth
-   * client ID), and `webClientId` takes precedence when both are provided.
+   * client ID), and it is used instead of `webClientId` on Android.
    */
   androidClientId?: string;
 

@@ -364,7 +364,7 @@ Client IDs passed to `GoogleAuth.configure()` at runtime always take precedence 
    });
    ```
 
-   > **Note:** Android sign-in uses the Credential Manager API, which needs your **Web application OAuth client ID** (client_type: 3 in google-services.json), not the Android OAuth client ID. The Android OAuth client is only used to link your package name and SHA-1 certificate to the project. `androidClientId` is still accepted for backwards compatibility and must also contain the Web client ID; `webClientId` takes precedence when both are set.
+   > **Note:** Android sign-in uses the Credential Manager API, which needs your **Web application OAuth client ID** (client_type: 3 in google-services.json), not the Android OAuth client ID. The Android OAuth client is only used to link your package name and SHA-1 certificate to the project. `androidClientId` is still accepted for backwards compatibility and must also contain the Web client ID; when both are passed to `configure()`, `androidClientId` is the one used on Android.
 
 2. **Device requirements**
 
