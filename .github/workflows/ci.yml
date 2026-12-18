@@ -50,6 +50,39 @@ jobs:
       - name: Build package
         run: yarn prepare
 
+  plugin-smoke:
+    # Install the packed library into a fresh project for each supported Expo
+    # SDK and apply the config plugin the way Expo resolves it (app.plugin.js).
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        expo: ['52', '54', 'latest']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Pack the library
+        run: |
+          yarn prepare
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+
+      - name: Install into a fresh Expo ${{ matrix.expo }} project
+        run: |
+          mkdir "$RUNNER_TEMP/app"
+          cd "$RUNNER_TEMP/app"
+          echo '{"name":"plugin-smoke","version":"1.0.0","private":true}' > package.json
+          npm install --no-audit --no-fund --legacy-peer-deps --ignore-scripts \
+            "expo@${{ matrix.expo }}" "$RUNNER_TEMP"/react-native-google-auth-*.tgz
+
+      - name: Apply the config plugin
+        run: |
+          cd "$RUNNER_TEMP/app"
+          node "$GITHUB_WORKSPACE/scripts/plugin-smoke-test.js"
+
   build-android:
     runs-on: ubuntu-latest
     env:
