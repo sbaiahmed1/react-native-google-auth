@@ -270,6 +270,18 @@ describe('withGoogleAuth', () => {
     );
   });
 
+  it('keeps a GIDServerClientID set through ios.infoPlist', async () => {
+    const config = baseConfig({
+      ios: {
+        bundleIdentifier: 'com.example.app',
+        infoPlist: { GIDServerClientID: WEB_CLIENT_ID },
+      },
+    });
+    const result = await introspect({ iosClientId: IOS_CLIENT_ID }, config);
+
+    expect(result.infoPlist.GIDServerClientID).toBe(WEB_CLIENT_ID);
+  });
+
   it('leaves the project untouched when nothing can be resolved', async () => {
     const result = await introspect();
 
