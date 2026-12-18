@@ -76,22 +76,22 @@ dependencies {
   implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
   
   // Credential Manager for Google Sign-In
-  implementation "androidx.credentials:credentials:1.3.0"
-  implementation "androidx.credentials:credentials-play-services-auth:1.3.0"
+  implementation "androidx.credentials:credentials:1.5.0"
+  implementation "androidx.credentials:credentials-play-services-auth:1.5.0"
   
   // Google Identity Services
-  implementation "com.google.android.libraries.identity.googleid:googleid:1.1.0"
+  implementation "com.google.android.libraries.identity.googleid:googleid:1.1.1"
   
   // Google Play Services (for compatibility checks)
-  implementation "com.google.android.gms:play-services-base:18.2.0"
+  implementation "com.google.android.gms:play-services-base:18.5.0"
   
   // Coroutines for async operations
-  implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3"
+  implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
   
   // Security crypto for encrypted shared preferences
-  implementation "androidx.security:security-crypto:1.1.0-alpha06"
+  implementation "androidx.security:security-crypto:1.1.0"
   
   // Lifecycle components for activity state management
-  implementation "androidx.lifecycle:lifecycle-process:2.7.0"
-  implementation "androidx.lifecycle:lifecycle-common:2.7.0"
+  implementation "androidx.lifecycle:lifecycle-process:2.8.7"
+  implementation "androidx.lifecycle:lifecycle-common:2.8.7"
 }
