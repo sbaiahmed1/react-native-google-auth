@@ -33,5 +33,19 @@ target 'GoogleAuthExample' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+
+    # Recent Xcode versions refuse to build targets whose deployment target is
+    # below the minimum they support. Some transitive pods (AppAuth, GTMAppAuth,
+    # GoogleSignIn resource bundles, ...) still declare iOS 9/10, so raise every
+    # pod target to at least the app's minimum.
+    min_target = Gem::Version.new(min_ios_version_supported)
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |build_config|
+        current = build_config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+        if current.nil? || Gem::Version.new(current) < min_target
+          build_config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = min_ios_version_supported
+        end
+      end
+    end
   end
 end
