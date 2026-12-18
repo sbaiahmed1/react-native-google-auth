@@ -5,18 +5,11 @@ name: Release
 # Runs the repo's `yarn release` (release-it): bumps package.json, updates CHANGELOG.md,
 # commits, tags, pushes to the release branch and creates the GitHub release. Then it publishes
 # to npm through trusted publishing (OIDC, no npm token).
-# Run it by hand on a release branch (Actions > Release > Run workflow) for a dry run.
+# It only runs on release/<version> branches; there is no manual trigger.
 on:
   push:
     branches:
       - 'release/**'
-  workflow_dispatch:
-    inputs:
-      dry-run:
-        description: Dry run (show the version and changelog, change nothing)
-        required: false
-        type: boolean
-        default: true
 
 concurrency:
   group: release-${{ github.ref }}
@@ -35,7 +28,6 @@ jobs:
       actions: write # start CI on the release tag
     env:
       LEFTHOOK: 0 # skip local git hooks for the release commit
-      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
     steps:
       - name: Checkout
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -53,7 +45,7 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: |
           if [[ "$BRANCH" != release/* ]]; then
-            echo "::error::Run this workflow on a release/<version> branch, not $BRANCH."
+            echo "::error::Releases run from a release/<version> branch, not $BRANCH."
             exit 1
           fi
           version="${BRANCH#release/}"
@@ -126,16 +118,13 @@ jobs:
           if [[ "$VERSION" != *-* ]]; then
             args+=("--git.tagExclude=*[-]*")
           fi
-          if [ "$DRY_RUN" = "true" ]; then
-            args+=(--dry-run)
-          fi
           yarn release "${args[@]}"
 
       # A retry skips release-it, so a GitHub release that the first run never created (it
       # failed between pushing the tag and creating the release) would stay missing. Create it
       # from the tag when it is not there.
       - name: Create the GitHub release if it is missing
-        if: steps.plan.outputs.publish-only == 'true' && env.DRY_RUN != 'true'
+        if: steps.plan.outputs.publish-only == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.plan.outputs.version }}
@@ -150,7 +139,7 @@ jobs:
       # so CI never builds it. Start CI on the release tag, which names exactly that commit.
       # A failure to start it must not block publishing.
       - name: Run CI on the release tag
-        if: steps.plan.outputs.publish-only != 'true' && env.DRY_RUN != 'true'
+        if: steps.plan.outputs.publish-only != 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -173,10 +162,6 @@ jobs:
             pre="${VERSION#*-}"
             pre="${pre%%.*}"
             if [[ "$pre" =~ ^[0-9]+$ ]]; then tag=next; else tag="$pre"; fi
-          fi
-          if [ "$DRY_RUN" = "true" ]; then
-            echo "Dry run: would publish $VERSION to npm under the tag $tag."
-            exit 0
           fi
           name="$(node -p "require('./package.json').name")"
           if [ "$(node -p "require('./package.json').version")" != "$VERSION" ]; then

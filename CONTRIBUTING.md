@@ -165,9 +165,7 @@ A release is made by pushing a branch named `release/<version>`. Nothing is rele
 3. The push starts the **Release** workflow. It runs lint, typecheck and tests, builds the package, then runs `yarn release` ([release-it](https://github.com/release-it/release-it)). That bumps `package.json`, updates `CHANGELOG.md`, commits and tags `vx.y.z` on the release branch, and creates the GitHub release with the changelog as its notes. It then starts CI on the release tag and publishes to npm.
 4. Open a pull request from the release branch into `main`, so `main` gets the version bump and the changelog.
 
-To see the version and changelog without changing anything, push the branch only after a dry run is not possible, so run the workflow by hand instead: **Actions > Release > Run workflow**, pick the release branch and keep **Dry run** ticked.
-
-If the npm publish fails after the tag was pushed, re-run the workflow on the same release branch (**Re-run jobs**, or **Run workflow** with **Dry run** unticked). A version that is already tagged but not on npm is treated as a retry: the run checks out the tag, runs the checks and the build on it, and only publishes it.
+If the npm publish fails after the tag was pushed, re-run the failed run (**Re-run jobs**) or push again to the same release branch. A version that is already tagged but not on npm is treated as a retry: the run checks out the tag, runs the checks and the build on it, and only publishes it.
 
 Publishing uses npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored in the repository. The package's trusted publisher on npmjs.com points at this repository and the `release.yml` workflow.
 
