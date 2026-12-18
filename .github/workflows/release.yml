@@ -11,8 +11,9 @@ on:
     branches:
       - 'release/**'
 
+# One release at a time, whatever the branch, so two versions cannot publish out of order.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 permissions:
@@ -164,6 +165,16 @@ jobs:
             if [[ "$pre" =~ ^[0-9]+$ ]]; then tag=next; else tag="$pre"; fi
           fi
           name="$(node -p "require('./package.json').name")"
+          # A stable version older than the one npm serves as `latest` (a patch for an earlier
+          # line) must not take `latest` back. It gets its own tag, e.g. release-1.4.
+          if [ "$tag" = latest ]; then
+            current="$(npm view "$name" dist-tags.latest 2>/dev/null || true)"
+            if [ -n "$current" ] && [ "$current" != "$VERSION" ] && \
+               [ "$(printf '%s\n%s\n' "$current" "$VERSION" | sort -V | tail -n 1)" = "$current" ]; then
+              tag="release-${VERSION%.*}"
+              echo "::notice::$VERSION is older than latest ($current); publishing under the npm tag $tag."
+            fi
+          fi
           if [ "$(node -p "require('./package.json').version")" != "$VERSION" ]; then
             echo "::error::package.json is not at $VERSION."
             exit 1
