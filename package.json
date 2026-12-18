@@ -127,6 +127,9 @@
       "optional": true
     }
   },
+  "resolutions": {
+    "release-it/undici": "^7.30.1"
+  },
   "workspaces": [
     "example",
     "plugin"
