@@ -280,6 +280,31 @@ export interface AuthorizationResponse {
 
 export type AuthorizationResult = AuthorizationResponse | CancelledResponse;
 
+// What the Spec below declares for the responses above. React Native 0.88's
+// codegen rejects a bare `null` type, and that error stops code generation for
+// every library in the app, so these allow undefined too. The native modules
+// always resolve null, and index.tsx returns the exact public types.
+interface NativeNoSavedCredentialFound {
+  type: 'noSavedCredentialFound';
+  data: null | undefined;
+}
+
+interface NativeCancelledResponse {
+  type: 'cancelled';
+  data: null | undefined;
+}
+
+type NativeOneTapResponse =
+  | SignInResponse
+  | NativeNoSavedCredentialFound
+  | NativeCancelledResponse;
+
+type NativeExplicitSignInResponse = SignInResponse | NativeCancelledResponse;
+
+type NativeAuthorizationResult =
+  | AuthorizationResponse
+  | NativeCancelledResponse;
+
 export interface PlayServicesInfo {
   isAvailable: boolean;
   status?: number;
@@ -290,10 +315,10 @@ export interface Spec extends TurboModule {
   configure(params: ConfigureParams): Promise<void>;
 
   // Sign-in methods
-  signIn(options: SignInOptions): Promise<OneTapResponse>;
-  signInSilently(options: SignInOptions): Promise<OneTapResponse>;
-  createAccount(options: SignInOptions): Promise<OneTapResponse>;
-  presentSignIn(options: SignInOptions): Promise<ExplicitSignInResponse>;
+  signIn(options: SignInOptions): Promise<NativeOneTapResponse>;
+  signInSilently(options: SignInOptions): Promise<NativeOneTapResponse>;
+  createAccount(options: SignInOptions): Promise<NativeOneTapResponse>;
+  presentSignIn(options: SignInOptions): Promise<NativeExplicitSignInResponse>;
   hasPreviousSignIn(): Promise<boolean>;
 
   // Sign-out
@@ -307,7 +332,7 @@ export interface Spec extends TurboModule {
   // Authorization (access to Google APIs)
   requestAuthorization(
     params: RequestAuthorizationParams
-  ): Promise<AuthorizationResult>;
+  ): Promise<NativeAuthorizationResult>;
 
   // Revoke the app's access to the account, and clear a cached access token
   revokeAccess(): Promise<void>;
