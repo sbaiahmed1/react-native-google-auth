@@ -768,6 +768,49 @@ await GoogleAuth.clearCachedAccessToken(accessToken);
 
 On iOS this does nothing, because tokens are refreshed automatically.
 
+## 🧪 Testing with Jest
+
+The native module does not exist in Jest. Add the bundled setup file to your Jest configuration to mock it:
+
+```json
+{
+  "jest": {
+    "preset": "react-native",
+    "setupFiles": ["react-native-google-auth/jest-setup"]
+  }
+}
+```
+
+The real `GoogleAuth` API then runs against a mocked native module whose methods resolve with success data: `signIn()` resolves a signed-in user, `getTokens()` resolves tokens, and so on.
+
+To test another outcome, change the answer of the native method for one call. The mock and its data are exported from `react-native-google-auth/jest-mock`:
+
+```typescript
+import { GoogleAuth, isCancelledResponse } from 'react-native-google-auth';
+import {
+  mockGoogleAuthNativeModule,
+  mockUser,
+} from 'react-native-google-auth/jest-mock';
+
+it('handles a cancelled sign-in', async () => {
+  mockGoogleAuthNativeModule.signIn.mockResolvedValueOnce({
+    type: 'cancelled',
+    data: null,
+  });
+
+  expect(isCancelledResponse(await GoogleAuth.signIn())).toBe(true);
+});
+
+it('signs in', async () => {
+  const response = await GoogleAuth.signIn();
+
+  expect(response.type === 'success' && response.data.user).toEqual(mockUser);
+  expect(mockGoogleAuthNativeModule.signIn).toHaveBeenCalledTimes(1);
+});
+```
+
+Each native method is a `jest.fn()`. If your Jest configuration sets `resetMocks: true`, the default answers are removed before every test, so set the answers you need in each test.
+
 ## 🔍 API Reference
 
 ### GoogleAuth
