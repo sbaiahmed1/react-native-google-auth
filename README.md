@@ -637,7 +637,7 @@ interface GoogleAuthConfig {
   hostedDomain?: string;
   scopes?: string[];
   forceAccountPicker?: boolean; // iOS only - forces account picker to show even if user is already signed in
-  credentialManagerMode?: 'silent' | 'interactive' | 'auto'; // Android only - default 'auto'
+  credentialManagerMode?: 'silent' | 'interactive' | 'auto'; // default 'auto'; 'silent' never shows UI
   profileImageSize?: number; // iOS only - size in pixels of the profile photo URL, default 120
   openIdRealm?: string; // iOS only - OpenID 2.0 realm
 }
@@ -653,7 +653,7 @@ type GoogleAuthResponse =
     }
   | { type: 'cancelled'; data: null }
   // Nobody has signed in to this app on the device yet
-  // (Android: only with credentialManagerMode: 'silent')
+  // (only with credentialManagerMode: 'silent')
   | { type: 'noSavedCredentialFound'; data: null };
 
 interface GoogleUser {

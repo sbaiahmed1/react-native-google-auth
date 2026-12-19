@@ -124,12 +124,15 @@ export interface ConfigureParams {
   forceAccountPicker?: boolean;
 
   /**
-   * Android Credential Manager behavior mode
-   * - 'silent': Only show existing authorized accounts, no UI interaction
-   * - 'interactive': Always display the Google account picker UI
-   * - 'auto': Try silent sign-in first, fallback to interactive if needed (default)
+   * How signIn() behaves:
+   * - 'silent': only restore an account that already signed in to this app,
+   *   without showing any UI. Resolves `noSavedCredentialFound` when there is none.
+   * - 'interactive': always show the Google account picker
+   * - 'auto': try silent sign-in first, fall back to interactive (default)
+   *
+   * The name comes from Android's Credential Manager; iOS honors the same
+   * modes using GoogleSignIn's restorePreviousSignIn.
    * Default: 'auto'
-   * @platform Android
    */
   credentialManagerMode?: 'silent' | 'interactive' | 'auto';
 }
@@ -157,8 +160,8 @@ export interface SignInResponse {
 }
 
 /**
- * No account has signed in to this app before. On Android this is returned
- * with `credentialManagerMode: 'silent'`.
+ * No account has signed in to this app before. Returned with
+ * `credentialManagerMode: 'silent'`.
  */
 export interface NoSavedCredentialFound {
   type: 'noSavedCredentialFound';
