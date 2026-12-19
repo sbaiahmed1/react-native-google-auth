@@ -57,6 +57,7 @@ Requirements:
 
 - Android 7.0+ (API 24). Devices without Google Play services sign in through the browser, once you set it up
 - iOS 15.1+ with React Native 0.81. The library follows the minimum iOS version of your React Native version
+- On iOS, CocoaPods or [Swift Package Manager](https://sbaiahmed1.github.io/react-native-google-auth/docs/react-native-cli/#swift-package-manager) (tested with React Native 0.88)
 - Expo SDK 52+, in a development build (Expo Go isn't supported)
 
 The library needs client IDs from Google and a few native settings. The docs cover both: [create the client IDs](https://sbaiahmed1.github.io/react-native-google-auth/docs/client-ids/), then set up [Expo](https://sbaiahmed1.github.io/react-native-google-auth/docs/expo/) or [React Native CLI](https://sbaiahmed1.github.io/react-native-google-auth/docs/react-native-cli/).
