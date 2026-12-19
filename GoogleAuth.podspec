@@ -17,7 +17,7 @@ Pod::Spec.new do |s|
   s.swift_version = "5.0"
 
   # Google Sign-In dependency
-  s.dependency "GoogleSignIn", "~> 7.0"
+  s.dependency "GoogleSignIn", ">= 9.0", "< 11"
 
   install_modules_dependencies(s)
 end

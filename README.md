@@ -285,12 +285,21 @@ Client IDs passed to `GoogleAuth.configure()` at runtime always take precedence 
 
 #### iOS Setup
 
-1. **Install pods:**
+1. **Give the Google Sign-In dependencies module maps.** The library uses GoogleSignIn 9 or later, and CocoaPods cannot install it in a static-library project without these two lines. Add them inside your app target in `ios/Podfile` (not needed when you use `use_frameworks!`; the Expo config plugin adds them for you):
+   ```ruby
+   target 'YourApp' do
+     pod 'GoogleUtilities', :modular_headers => true
+     pod 'RecaptchaInterop', :modular_headers => true
+     # ...
+   end
+   ```
+
+2. **Install pods:**
    ```bash
    cd ios && pod install
    ```
 
-2. **Configure Client ID (Choose one method):**
+3. **Configure Client ID (Choose one method):**
 
    **Method A: Automatic Detection from Info.plist (Recommended)**
 
@@ -310,7 +319,7 @@ Client IDs passed to `GoogleAuth.configure()` at runtime always take precedence 
    });
    ```
 
-3. **Add URL schemes to `ios/YourApp/Info.plist`:**
+4. **Add URL schemes to `ios/YourApp/Info.plist`:**
    ```xml
    <key>CFBundleURLTypes</key>
    <array>
@@ -325,7 +334,7 @@ Client IDs passed to `GoogleAuth.configure()` at runtime always take precedence 
    </array>
    ```
 
-4. **Configure URL handling in your `AppDelegate.swift`:**
+5. **Configure URL handling in your `AppDelegate.swift`:**
    ```swift
    import GoogleSignIn
 
@@ -577,6 +586,18 @@ With `hostedDomain` configured, every sign-in method only accepts accounts of th
 
 `signInSilently()` and `createAccount()` resolve `noSavedCredentialFound` when there is nothing to show. For `createAccount()` on Android that means the device has no Google account, or Google is not showing the sheet for now because the user dismissed it several times. Offer a button that calls `presentSignIn()` in that case.
 
+### Nonce
+
+Pass a `nonce` to any sign-in method to have Google put it in the ID token (the `nonce` claim). Your backend checks it to make sure the token was issued for this sign-in. Supabase and Firebase Auth use it.
+
+```typescript
+const response = await GoogleAuth.presentSignIn({ nonce });
+```
+
+- Pass the value your auth provider expects in the token. Some compare the raw nonce, others its SHA-256 hash.
+- On iOS a restored session returns the ID token of the original sign-in, which cannot carry a new nonce. With a nonce, `signInSilently()` resolves `noSavedCredentialFound` and `signIn()` shows the sign-in screen.
+- A nonce that is not a non-empty string rejects with `INVALID_NONCE`.
+
 ### Sign in with Google Button
 
 `GoogleAuthButton` draws a button that follows [Google's branding guidelines](https://developers.google.com/identity/branding-guidelines). It only draws the button, so call a sign-in method in `onPress`.
@@ -754,10 +775,10 @@ On iOS this does nothing, because tokens are refreshed automatically.
 #### Methods
 
 - `configure(options: GoogleAuthConfig): Promise<void>`
-- `signIn(): Promise<GoogleAuthResponse>`
-- `signInSilently(): Promise<GoogleAuthResponse>`
-- `createAccount(): Promise<GoogleAuthResponse>`
-- `presentSignIn(): Promise<SignInResponse | CancelledResponse>`
+- `signIn(options?: { nonce?: string }): Promise<GoogleAuthResponse>`
+- `signInSilently(options?: { nonce?: string }): Promise<GoogleAuthResponse>`
+- `createAccount(options?: { nonce?: string }): Promise<GoogleAuthResponse>`
+- `presentSignIn(options?: { nonce?: string }): Promise<SignInResponse | CancelledResponse>`
 - `hasPreviousSignIn(): Promise<boolean>`
 - `signOut(): Promise<void>`
 - `getCurrentUser(): Promise<GoogleUser | null>`
@@ -895,6 +916,15 @@ If the OAuth setup is wrong, `signIn()` rejects with the error code `DEVELOPER_E
 **2. "SIGN_IN_REQUIRED" error**
 - User needs to sign in first
 - Check if user session has expired
+
+**`pod install` fails with "The Swift pod `AppCheckCore` depends upon `GoogleUtilities` and `RecaptchaInterop`, which do not define modules"**
+
+GoogleSignIn 9 and later depend on AppCheckCore, a Swift pod. Add these lines inside your app target in `ios/Podfile`, then run `pod install` again. With Expo, run `npx expo prebuild` and the config plugin adds them.
+
+```ruby
+pod 'GoogleUtilities', :modular_headers => true
+pod 'RecaptchaInterop', :modular_headers => true
+```
 
 **iOS build fails with "deployment target ... is set to 9.0/10.0, but the range of supported deployment target versions is ..."**
 

@@ -85,6 +85,10 @@ For each platform the first existing file wins:
 
 When `webClientId` is later removed from the plugin options, the next prebuild removes the `GIDServerClientID` it generated. A value you set yourself (in `ios.infoPlist` or in the native project) is left alone.
 
+### iOS (`Podfile`)
+
+- `pod 'GoogleUtilities', :modular_headers => true` and `pod 'RecaptchaInterop', :modular_headers => true` inside the app target. GoogleSignIn 9 and later need them to install when pods are built as static libraries
+
 ### Android
 
 - `res/values/strings.xml`: the web client ID as `google_auth_web_client_id`. The native module uses it when `GoogleAuth.configure()` is called without a client ID. A `google_auth_web_client_id` you added by hand is never overwritten with nothing or removed
