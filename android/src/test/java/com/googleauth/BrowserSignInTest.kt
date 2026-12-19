@@ -66,6 +66,7 @@ class BrowserSignInTest {
     assertEquals("state-1", params["state"])
     assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", params["code_challenge"])
     assertEquals("S256", params["code_challenge_method"])
+    assertEquals("offline", params["access_type"])
     assertFalse(params.containsKey("nonce"))
     assertFalse(params.containsKey("hd"))
     assertFalse(params.containsKey("prompt"))
@@ -120,6 +121,69 @@ class BrowserSignInTest {
       BrowserSignIn.RedirectResult.NotOurs,
       BrowserSignIn.readRedirect("other.scheme:/oauth2redirect?state=state-1&code=abc", flow)
     )
+  }
+
+  @Test
+  fun aRedirectToAnotherPathIsNotOurs() {
+    assertEquals(
+      BrowserSignIn.RedirectResult.NotOurs,
+      BrowserSignIn.readRedirect("${redirectUri}andmore?state=state-1&code=abc", flow)
+    )
+    assertEquals(
+      BrowserSignIn.RedirectResult.NotOurs,
+      BrowserSignIn.readRedirect("$redirectUri/other?state=state-1&code=abc", flow)
+    )
+  }
+
+  @Test
+  fun aRedirectThatIsNotValidEncodingIsNotOursAndDoesNotThrow() {
+    assertEquals(
+      BrowserSignIn.RedirectResult.NotOurs,
+      BrowserSignIn.readRedirect("$redirectUri?state=state-1&code=%ZZ", flow)
+    )
+    assertEquals(
+      BrowserSignIn.RedirectResult.NotOurs,
+      BrowserSignIn.readRedirect("$redirectUri?state=%", flow)
+    )
+  }
+
+  @Test
+  fun fixedParametersOfTheRedirectAddressHaveToComeBack() {
+    val custom = flow.copy(redirectUri = "my.app:/callback?provider=google")
+
+    assertEquals(
+      BrowserSignIn.RedirectResult.Code("abc"),
+      BrowserSignIn.readRedirect("my.app:/callback?provider=google&state=state-1&code=abc", custom)
+    )
+    assertEquals(
+      BrowserSignIn.RedirectResult.NotOurs,
+      BrowserSignIn.readRedirect("my.app:/callback?provider=other&state=state-1&code=abc", custom)
+    )
+    assertEquals(
+      BrowserSignIn.RedirectResult.NotOurs,
+      BrowserSignIn.readRedirect("my.app:/callback?state=state-1&code=abc", custom)
+    )
+  }
+
+  @Test
+  fun aFragmentAfterTheQueryIsIgnored() {
+    assertEquals(
+      BrowserSignIn.RedirectResult.Code("abc"),
+      BrowserSignIn.readRedirect("$redirectUri?state=state-1&code=abc#fragment", flow)
+    )
+  }
+
+  @Test
+  fun aNewFlowKeepsItsPurposeAndItsAccount() {
+    val signIn = BrowserSignIn.newFlow(redirectUri, null, BrowserSignIn.SIGN_IN_SCOPES)
+    val authorization = BrowserSignIn.newFlow(
+      redirectUri, null, BrowserSignIn.SIGN_IN_SCOPES, BrowserSignIn.Purpose.AUTHORIZATION, "user-1"
+    )
+
+    assertEquals(BrowserSignIn.Purpose.SIGN_IN, signIn.purpose)
+    assertNull(signIn.expectedUserId)
+    assertEquals(BrowserSignIn.Purpose.AUTHORIZATION, authorization.purpose)
+    assertEquals("user-1", authorization.expectedUserId)
   }
 
   @Test

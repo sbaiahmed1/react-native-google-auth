@@ -25,13 +25,19 @@ internal object BrowserSignIn {
   private const val CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
   private const val REDIRECT_PATH = ":/oauth2redirect"
 
+  /** What a browser flow is for. */
+  enum class Purpose { SIGN_IN, AUTHORIZATION }
+
   /** What one browser flow has to remember until Google redirects back. */
   data class PendingFlow(
     val state: String,
     val codeVerifier: String,
     val redirectUri: String,
     val nonce: String?,
-    val scopes: List<String>
+    val scopes: List<String>,
+    val purpose: Purpose = Purpose.SIGN_IN,
+    /** The account an authorization is for. A sign-in accepts any account. */
+    val expectedUserId: String? = null
   )
 
   /** What the redirect from Google says. */
@@ -57,13 +63,22 @@ internal object BrowserSignIn {
   fun defaultRedirectUri(clientId: String): String? = redirectScheme(clientId)?.let { it + REDIRECT_PATH }
 
   /** A new flow, with a random state and PKCE verifier. */
-  fun newFlow(redirectUri: String, nonce: String?, scopes: List<String>, random: SecureRandom = SecureRandom()): PendingFlow {
+  fun newFlow(
+    redirectUri: String,
+    nonce: String?,
+    scopes: List<String>,
+    purpose: Purpose = Purpose.SIGN_IN,
+    expectedUserId: String? = null,
+    random: SecureRandom = SecureRandom()
+  ): PendingFlow {
     return PendingFlow(
       state = randomToken(random, 16),
       codeVerifier = randomToken(random, 32),
       redirectUri = redirectUri,
       nonce = nonce,
-      scopes = scopes
+      scopes = scopes,
+      purpose = purpose,
+      expectedUserId = expectedUserId
     )
   }
 
@@ -83,6 +98,8 @@ internal object BrowserSignIn {
       "state" to flow.state,
       "code_challenge" to codeChallenge(flow.codeVerifier),
       "code_challenge_method" to "S256",
+      // Asks for the refresh token that renews the session
+      "access_type" to "offline",
       // Scopes granted earlier stay granted when more are asked for
       "include_granted_scopes" to "true"
     )
@@ -95,11 +112,14 @@ internal object BrowserSignIn {
 
   /** Read the address Google redirected to. */
   fun readRedirect(redirect: String, flow: PendingFlow): RedirectResult {
-    // A custom scheme address has no authority to compare, so the start of the
-    // address is compared as text.
-    if (!redirect.startsWith(flow.redirectUri)) return RedirectResult.NotOurs
-    val query = redirect.substringAfter('?', "").substringBefore('#')
-    val params = parseQuery(query)
+    // The address before the query has to be the registered one, exactly
+    val target = redirect.substringBefore('#').substringBefore('?')
+    if (target != flow.redirectUri.substringBefore('?')) return RedirectResult.NotOurs
+
+    val params = parseQuery(redirect.substringBefore('#').substringAfter('?', "")) ?: return RedirectResult.NotOurs
+    // Parameters that are part of the registered address come back unchanged
+    val fixed = parseQuery(flow.redirectUri.substringAfter('?', "")) ?: return RedirectResult.NotOurs
+    if (fixed.any { (name, value) -> params[name] != value }) return RedirectResult.NotOurs
     if (params["state"] != flow.state) return RedirectResult.NotOurs
 
     val error = params["error"]
@@ -178,11 +198,16 @@ internal object BrowserSignIn {
     }
   }
 
-  private fun parseQuery(query: String): Map<String, String> {
+  /** The parameters of a query, or null when it is not valid percent-encoding. */
+  private fun parseQuery(query: String): Map<String, String>? {
     if (query.isEmpty()) return emptyMap()
-    return query.split('&').mapNotNull { pair ->
-      val name = pair.substringBefore('=')
-      if (name.isEmpty()) null else URLDecoder.decode(name, "UTF-8") to URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
-    }.toMap()
+    return try {
+      query.split('&').mapNotNull { pair ->
+        val name = pair.substringBefore('=')
+        if (name.isEmpty()) null else URLDecoder.decode(name, "UTF-8") to URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
+      }.toMap()
+    } catch (e: IllegalArgumentException) {
+      null
+    }
   }
 }
