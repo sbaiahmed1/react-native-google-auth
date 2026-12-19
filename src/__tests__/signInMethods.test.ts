@@ -115,6 +115,7 @@ describe('explicit sign-in methods', () => {
   it.each([
     ['an empty nonce', ''],
     ['a non-string nonce', 42],
+    ['a null nonce', null],
   ])('rejects %s without calling native code', async (_name, nonce) => {
     await expect(
       GoogleAuth.presentSignIn({ nonce } as any)
