@@ -253,7 +253,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       } catch (e: DeveloperConfigurationException) {
         Log.e("GoogleAuth", "Sign in failed, configuration error: " + (e.localizedMessage ?: "Unknown error"))
         withContext(Dispatchers.Main) {
-          promise.reject("DEVELOPER_ERROR", e.localizedMessage ?: "Developer console configuration error", e)
+          // No throwable: it would put this internal exception's class name in
+          // front of the message on the JS side.
+          promise.reject("DEVELOPER_ERROR", e.localizedMessage ?: DEVELOPER_SETUP_MESSAGE)
         }
       } catch (e: Exception) {
         Log.e("GoogleAuth", "Sign in failed: " + (e.localizedMessage ?: "Unknown error"))
@@ -698,6 +700,19 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     }
   }
   
+  /**
+   * Whether a Credential Manager failure is really a wrong OAuth client or
+   * SHA-1 setup. Play services reports it with status 10 (DEVELOPER_ERROR) and
+   * the text "[28444] Developer console is not set up correctly", under
+   * several exception types, including NoCredentialException.
+   */
+  private fun isDeveloperSetupFailure(exception: GetCredentialException): Boolean {
+    val message = (exception.errorMessage?.toString() ?: exception.message ?: "").lowercase()
+    return message.contains("developer console is not set up") ||
+           message.contains("[28444]") ||
+           message.contains("developer_error")
+  }
+
   private fun isRetryableError(exception: Exception): Boolean {
     val message = exception.message?.lowercase() ?: ""
     return message.contains("network") ||
@@ -795,11 +810,13 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           handleCredentialResponse(result)
         }
       } catch (e: GetCredentialCustomException) {
-        throw DeveloperConfigurationException(
-          "Developer console is not set up correctly. Please verify your OAuth 2.0 Client ID configuration in Google Cloud Console and ensure the SHA-1 fingerprint is correctly added.",
-          e
-        )
+        throw DeveloperConfigurationException(DEVELOPER_SETUP_MESSAGE, e)
       } catch (e: NoCredentialException) {
+        // Play services also reports a wrong OAuth client or SHA-1 as "no
+        // credential". Tell that apart before treating it as "nobody has signed in".
+        if (isDeveloperSetupFailure(e)) {
+          throw DeveloperConfigurationException(DEVELOPER_SETUP_MESSAGE, e)
+        }
         throw NoSavedCredentialException()
       }
     }
@@ -841,7 +858,10 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         
         // A response with an undeclared type would slip past callers that only
         // handle the documented ones, so this is a rejection.
-        throw DeveloperConfigurationException(getDetailedErrorMessage(e), e)
+        throw DeveloperConfigurationException(
+          if (isDeveloperSetupFailure(e)) DEVELOPER_SETUP_MESSAGE else getDetailedErrorMessage(e),
+          e
+        )
       } catch (e: GetCredentialCancellationException) {
         Log.d(NAME, "GetCredentialCancellationException caught - This may be a known issue with Credential Manager API")
         Log.d(NAME, "Exception message: " + (e.localizedMessage ?: "Unknown error"))
@@ -857,6 +877,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       } catch (e: GetCredentialException) {
         Log.d(NAME, "GetCredentialException caught - Type: " + e.type + ", Message: " + (e.localizedMessage ?: "Unknown error"))
         Log.e(NAME, "Interactive sign-in failed - Type: " + e.type + ", Message: " + (e.localizedMessage ?: "Unknown error"), e)
+        if (isDeveloperSetupFailure(e)) {
+          throw DeveloperConfigurationException(DEVELOPER_SETUP_MESSAGE, e)
+        }
         throw e
       }
     }
@@ -1078,6 +1101,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     private const val PREF_USER_INFO = "user_info"
     private const val PREF_TOKEN_EXPIRES_AT = "token_expires_at"
     private const val PREF_IS_SIGNED_IN = "is_signed_in"
+    private const val DEVELOPER_SETUP_MESSAGE =
+      "Developer console is not set up correctly. Please verify your OAuth 2.0 Client ID configuration in Google Cloud Console and ensure the SHA-1 fingerprint is correctly added."
     private val USER_FIELDS = listOf("id", "name", "email", "photo", "familyName", "givenName")
   }
 
