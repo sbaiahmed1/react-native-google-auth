@@ -491,7 +491,8 @@ const APP_TARGET_MARKERS =
 const findAppTarget = (
   podfile: string
 ): { indent: string; end: number } | undefined => {
-  const pattern = /^([ \t]*)target\s+['"][^'"]+['"]\s+do[ \t]*$/gm;
+  // `target 'MyApp' do`, optionally followed by a Ruby comment
+  const pattern = /^([ \t]*)target\s+['"][^'"]+['"]\s+do[ \t]*(?:#.*)?$/gm;
   const targets = [...podfile.matchAll(pattern)].map((match) => ({
     indent: match[1] ?? '',
     start: match.index ?? 0,
