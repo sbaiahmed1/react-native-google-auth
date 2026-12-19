@@ -201,6 +201,11 @@ class GoogleAuth: NSObject {
     /// Restore the previous sign-in. "Nobody has signed in yet" is a result,
     /// not an error.
     private func restoreSignIn(resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        guard !isRevokingAccess else {
+            reject("IN_PROGRESS", "Access is being revoked. Sign in again once revokeAccess() has settled", nil)
+            return
+        }
+
         GIDSignIn.sharedInstance.restorePreviousSignIn { [weak self] user, error in
             guard let self = self else { return }
             if let user = user, error == nil {
@@ -220,8 +225,8 @@ class GoogleAuth: NSObject {
     }
 
     private func performInteractiveSignIn(presentingViewController: UIViewController, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-        guard !isInteractiveFlowActive else {
-            reject("IN_PROGRESS", "Another sign-in or authorization request is already in progress", nil)
+        guard !isInteractiveFlowActive, !isRevokingAccess else {
+            reject("IN_PROGRESS", "Another sign-in, authorization or revoke request is already in progress", nil)
             return
         }
         isInteractiveFlowActive = true
