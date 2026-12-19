@@ -580,6 +580,7 @@ function SignedOut({
             shape={buttonShape}
             onPress={onSignIn}
             disabled={busy}
+            style={styles.signInButton}
           />
           <GoogleAuthButton
             theme={buttonTheme}
@@ -679,10 +680,16 @@ const styles = StyleSheet.create({
   },
   buttonStage: {
     flexDirection: 'row',
+    // The buttons go on two lines when one line is too narrow for them
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
     paddingVertical: 20,
+  },
+  signInButton: {
+    // Lets the label be cut instead of the button leaving the card
+    flexShrink: 1,
   },
   switchRow: {
     flexDirection: 'row',
