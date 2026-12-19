@@ -120,4 +120,24 @@ describe('jest setup', () => {
       expect(mockGoogleAuthNativeModule.signIn).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('still works after the module registry is reset', async () => {
+    jest.resetModules();
+
+    // A new copy of the library, loaded against a new NativeModules object
+    const fresh = require('../index') as typeof import('../index');
+    const { mockGoogleAuthNativeModule: mockAfterReset } =
+      require('../../jest/mock') as typeof import('../../jest/mock');
+
+    expect(mockAfterReset).toBe(mockGoogleAuthNativeModule);
+    mockAfterReset.signIn.mockResolvedValueOnce({
+      type: 'cancelled',
+      data: null,
+    });
+    await expect(fresh.GoogleAuth.signIn()).resolves.toEqual({
+      type: 'cancelled',
+      data: null,
+    });
+    await expect(fresh.GoogleAuth.getCurrentUser()).resolves.toEqual(mockUser);
+  });
 });

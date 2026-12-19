@@ -1,4 +1,4 @@
-/* global jest */
+/* global jest, global */
 /**
  * Jest mock of the react-native-google-auth native module.
  *
@@ -52,7 +52,12 @@ const copy = (value) => JSON.parse(JSON.stringify(value));
 const resolves = (value) => jest.fn(() => Promise.resolve(copy(value)));
 const resolvesNothing = () => jest.fn(() => Promise.resolve(null));
 
-const mockGoogleAuthNativeModule = {
+// One mock for the whole test file, also when Jest resets its module
+// registry and loads this file again: tests keep configuring the object the
+// native module lookup returns.
+const MOCK_KEY = '__reactNativeGoogleAuthNativeMock__';
+
+const mockGoogleAuthNativeModule = (global[MOCK_KEY] ??= {
   configure: resolvesNothing(),
   signIn: resolves(mockSignInResponse),
   signInSilently: resolves(mockSignInResponse),
@@ -68,7 +73,7 @@ const mockGoogleAuthNativeModule = {
   requestAuthorization: resolves(mockAuthorizationResponse),
   getCurrentUser: resolves(mockUser),
   checkPlayServices: resolves(mockPlayServicesInfo),
-};
+});
 
 module.exports = {
   mockUser,
