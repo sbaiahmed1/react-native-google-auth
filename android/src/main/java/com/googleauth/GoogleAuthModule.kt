@@ -105,6 +105,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   // Counts the sessions of this process, under credentialLock. Work that
   // started for one session must not save its result over another.
   private var sessionGeneration = 0L
+  // Counts the times the app signed out or revoked access, under
+  // credentialLock. A sign-in that started before one must not undo it.
+  private var signOutCount = 0L
 
   // Authorization: the promise waiting for the consent screen to come back
   private val authorizationLock = Any()
@@ -626,7 +629,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     val flow: BrowserSignIn.PendingFlow,
     val promise: Promise,
     /** The session an authorization was started for. A sign-in starts a new one, and has none. */
-    val generation: Long?
+    val generation: Long?,
+    /** How often the app had signed out when the flow started. */
+    val signOuts: Long
   ) {
     /** The app went behind the browser. */
     var leftApp = false
@@ -673,9 +678,12 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   /**
    * The session a browser flow belongs to. An authorization adds to the
    * session that is signed in, and is void once that session is gone. A
-   * sign-in replaces whatever session there is, so clearing an old session
-   * while its tab is open does not concern it.
+   * sign-in replaces whatever session there is, so dropping a session Google
+   * no longer accepts while its tab is open does not concern it. A sign-out
+   * does: see [signOutCount].
    */
+  private fun currentSignOutCount(): Long = synchronized(credentialLock) { signOutCount }
+
   private fun generationFor(purpose: BrowserSignIn.Purpose): Long? {
     if (purpose == BrowserSignIn.Purpose.SIGN_IN) return null
     return synchronized(credentialLock) { sessionGeneration }
@@ -758,7 +766,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     }
 
     val flow = BrowserSignIn.newFlow(redirectUri, nonce, scopes.distinct(), purpose, expectedUserId)
-    val pending = PendingBrowser(flow, promise, generationFor(purpose))
+    val pending = PendingBrowser(flow, promise, generationFor(purpose), currentSignOutCount())
     synchronized(browserLock) {
       if (pendingBrowser != null) {
         promise.reject("IN_PROGRESS", "Another sign-in or authorization request is already open in the browser")
@@ -817,6 +825,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
                 expectedNonce = pending.flow.nonce,
                 expectedUserId = pending.flow.expectedUserId,
                 generation = pending.generation,
+                signOuts = pending.signOuts,
                 isNewGrant = true
               )
             }
@@ -896,8 +905,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   /**
    * Save the tokens of a browser sign-in as the session, and return the
    * sign-in result. Throws when the ID token is not the one that was asked
-   * for, or when the session changed since [generation] was read. Without a
-   * generation, the tokens replace whatever session there is.
+   * for, when the session changed since [generation] was read, or when the
+   * app signed out since [signOuts] was read. Without a generation, the
+   * tokens replace whatever session there is.
    *
    * [isNewGrant] is true for the tokens of a sign-in or an authorization, and
    * false for the renewed tokens of the saved session.
@@ -907,6 +917,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     expectedNonce: String?,
     expectedUserId: String?,
     generation: Long?,
+    signOuts: Long? = null,
     isNewGrant: Boolean
   ): WritableMap {
     val idToken = tokens.idToken
@@ -938,6 +949,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     synchronized(credentialLock) {
       // A sign-out or another sign-in since this request started wins
       if (generation != null && sessionGeneration != generation) throw SessionChangedException()
+      if (signOuts != null && signOutCount != signOuts) throw SessionChangedException()
 
       // What Google left out of the answer is kept only for the same grant:
       // the same account, signed in through the browser
@@ -1017,7 +1029,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       synchronized(credentialLock) {
         if (sessionGeneration != generation) return null
         Log.d(NAME, "The saved browser session is no longer valid")
-        (clearCredentialsSecurely() as? Exception)?.let { throw it }
+        (clearCredentialsSecurely(askedByApp = false) as? Exception)?.let { throw it }
       }
       null
     }
@@ -2252,7 +2264,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
    * removal happen under the same lock that a sign-in takes to save its
    * session, so a session saved in between cannot be removed by mistake.
    */
-  private fun clearCredentialsSecurely(onlyForEmail: String? = null): Any? {
+  private fun clearCredentialsSecurely(onlyForEmail: String? = null, askedByApp: Boolean = true): Any? {
     synchronized(credentialLock) {
       if (onlyForEmail != null) {
         if (cachedUserInfo == null) {
@@ -2269,9 +2281,13 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       cachedUserInfo = null
       tokenExpiresAt = null
       sessionGeneration++
+      // A sign-out or a revoke also ends a browser flow that is still open.
+      // Dropping a session Google no longer accepts does not.
+      if (askedByApp) signOutCount++
 
       return try {
         val removed = securePrefs.edit().apply {
+          if (askedByApp) remove(PREF_PENDING_BROWSER_FLOW)
           remove(PREF_ID_TOKEN)
           remove(PREF_ACCESS_TOKEN)
           remove(PREF_USER_INFO)
