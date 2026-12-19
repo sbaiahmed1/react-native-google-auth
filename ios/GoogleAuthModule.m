@@ -16,13 +16,22 @@ RCT_EXPORT_METHOD(configure:(NSDictionary *)params
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
     Class GoogleAuthClass = NSClassFromString(@"GoogleAuth");
-    if (GoogleAuthClass) {
-        id googleAuth = [GoogleAuthClass performSelector:@selector(shared)];
-        if ([googleAuth respondsToSelector:@selector(configure:)]) {
-            [googleAuth performSelector:@selector(configure:) withObject:params];
-        }
+    id googleAuth = GoogleAuthClass ? [GoogleAuthClass performSelector:@selector(shared)] : nil;
+    SEL selector = @selector(configure:resolve:reject:);
+    if (![googleAuth respondsToSelector:selector]) {
+        // Never report success when the Swift implementation was not reached.
+        reject(@"CONFIG_ERROR", @"GoogleAuth native implementation is not available", nil);
+        return;
     }
-    resolve(nil);
+
+    NSMethodSignature *signature = [googleAuth methodSignatureForSelector:selector];
+    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+    [invocation setTarget:googleAuth];
+    [invocation setSelector:selector];
+    [invocation setArgument:&params atIndex:2];
+    [invocation setArgument:&resolve atIndex:3];
+    [invocation setArgument:&reject atIndex:4];
+    [invocation invoke];
 }
 
 // MARK: - Sign-in Methods

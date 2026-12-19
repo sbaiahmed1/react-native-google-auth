@@ -10,6 +10,9 @@ class GoogleAuth: NSObject {
 
     private var configuredScopes: [String] = []
     private var forceAccountPicker: Bool = false
+    private var profileImageSize: UInt = GoogleAuth.defaultProfileImageSize
+
+    private static let defaultProfileImageSize: UInt = 120
 
     private override init() {
         super.init()
@@ -18,47 +21,63 @@ class GoogleAuth: NSObject {
     // MARK: - Configuration
     
     @objc
-    func configure(_ params: [String: Any]) {
+    func configure(_ params: [String: Any], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        // A failed configure must leave the module unconfigured, also when an
+        // earlier call succeeded: sign-in would otherwise use the old settings.
+        isConfigured = false
+
         // Validate configuration parameters
         let validationResult = validateConfiguration(params)
         if !validationResult.isValid {
             print("GoogleAuth: Configuration validation failed: \(validationResult.errorMessage)")
+            reject("INVALID_CONFIG", validationResult.errorMessage, nil)
             return
         }
         
         // Get client ID with automatic detection from Info.plist
         guard let clientId = getClientId(from: params) else {
-            print("GoogleAuth: Failed to obtain client ID. Please provide iosClientId in configure params or add CLIENT_ID to Info.plist")
+            let message = "No client ID found. Please provide iosClientId in configure params, add GIDClientID to Info.plist, or bundle GoogleService-Info.plist"
+            print("GoogleAuth: \(message)")
+            reject("INVALID_CONFIG", message, nil)
             return
         }
         
-        // Get hosted domain if provided
+        // Get hosted domain and OpenID realm if provided
         let hostedDomain = params["hostedDomain"] as? String
+        let openIdRealm = params["openIdRealm"] as? String
         
         // Configure Google Sign-In with validation
         do {
             // Server (web) client ID: configure() param first, then GIDServerClientID from Info.plist
             let webClientId = (params["webClientId"] as? String) ?? getServerClientIdFromInfoPlist()
-            let configuration = try createGoogleSignInConfiguration(clientId: clientId, webClientId: webClientId, hostedDomain: hostedDomain)
+            let configuration = try createGoogleSignInConfiguration(clientId: clientId, webClientId: webClientId, hostedDomain: hostedDomain, openIdRealm: openIdRealm)
             GIDSignIn.sharedInstance.configuration = configuration
             print("GoogleAuth: Successfully configured with client ID: \(maskClientId(clientId))")
             
-            // Store scopes for later use during sign-in
+            // Store scopes for later use during sign-in. Every call starts from
+            // the defaults, so options from an earlier call do not linger.
+            configuredScopes = []
             if let scopes = params["scopes"] as? [String] {
                 validateAndStoreScopes(scopes)
             }
 
             // Store forceAccountPicker preference
-            if let forceAccountPicker = params["forceAccountPicker"] as? Bool {
-                self.forceAccountPicker = forceAccountPicker
-                print("GoogleAuth: forceAccountPicker set to \(forceAccountPicker)")
+            forceAccountPicker = (params["forceAccountPicker"] as? Bool) ?? false
+            print("GoogleAuth: forceAccountPicker set to \(forceAccountPicker)")
+
+            // Profile image size in pixels
+            if let size = (params["profileImageSize"] as? NSNumber)?.intValue, size > 0 {
+                profileImageSize = UInt(size)
+            } else {
+                profileImageSize = GoogleAuth.defaultProfileImageSize
             }
 
             isConfigured = true
             print("GoogleAuth: Configuration completed successfully")
+            resolve(nil)
         } catch {
             print("GoogleAuth: Configuration failed: \(error.localizedDescription)")
-            return
+            reject("CONFIG_ERROR", "Failed to configure Google Auth: \(error.localizedDescription)", error)
         }
     }
     
@@ -122,7 +141,8 @@ class GoogleAuth: NSObject {
             let nsError = error as NSError
             if nsError.code == GIDSignInError.canceled.rawValue {
                 resolve([
-                    "type": "cancelled"
+                    "type": "cancelled",
+                    "data": NSNull()
                 ])
             } else {
                 let errorMessage = getDetailedErrorMessage(for: nsError)
@@ -212,15 +232,7 @@ class GoogleAuth: NSObject {
             let accessToken = user.accessToken.tokenString
             let expiresAt = user.accessToken.expirationDate?.timeIntervalSince1970 ?? 0
             
-            // Break up the complex expression to help Swift compiler
-            let userInfo: [String: Any] = [
-                "id": user.userID ?? "",
-                "name": user.profile?.name ?? "",
-                "email": user.profile?.email ?? "",
-                "photo": user.profile?.imageURL(withDimension: 120)?.absoluteString ?? "",
-                "familyName": user.profile?.familyName ?? "",
-                "givenName": user.profile?.givenName ?? ""
-            ]
+            let userInfo = self.userDictionary(for: user)
             
             let result: [String: Any] = [
                 "idToken": idToken,
@@ -251,16 +263,7 @@ class GoogleAuth: NSObject {
             return
         }
         
-        let userData: [String: Any] = [
-            "id": user.userID ?? "",
-            "name": user.profile?.name ?? "",
-            "email": user.profile?.email ?? "",
-            "photo": user.profile?.imageURL(withDimension: 120)?.absoluteString ?? "",
-            "familyName": user.profile?.familyName ?? "",
-            "givenName": user.profile?.givenName ?? ""
-        ]
-        
-        resolve(userData)
+        resolve(userDictionary(for: user))
     }
     
     // MARK: - Utility Methods
@@ -354,20 +357,15 @@ class GoogleAuth: NSObject {
         return clientId
     }
     
-    private func createGoogleSignInConfiguration(clientId: String, webClientId: String?, hostedDomain: String?) throws -> GIDConfiguration {
+    private func createGoogleSignInConfiguration(clientId: String, webClientId: String?, hostedDomain: String?, openIdRealm: String?) throws -> GIDConfiguration {
         guard !clientId.isEmpty else {
             throw NSError(domain: "GoogleAuthError", code: 1001, userInfo: [NSLocalizedDescriptionKey: "Client ID cannot be empty"])
         }
 
-        let configuration: GIDConfiguration
+        let domain = (hostedDomain?.isEmpty == false) ? hostedDomain : nil
+        let realm = (openIdRealm?.isEmpty == false) ? openIdRealm : nil
 
-        if let domain = hostedDomain, !domain.isEmpty {
-            configuration = GIDConfiguration(clientID: clientId, serverClientID: webClientId, hostedDomain: domain, openIDRealm: nil)
-        } else {
-            configuration = GIDConfiguration(clientID: clientId, serverClientID: webClientId)
-        }
-        
-        return configuration
+        return GIDConfiguration(clientID: clientId, serverClientID: webClientId, hostedDomain: domain, openIDRealm: realm)
     }
     
     private func validateAndStoreScopes(_ scopes: [String]) {
@@ -419,30 +417,40 @@ class GoogleAuth: NSObject {
     private func handleSignInSuccess(user: GIDGoogleUser, resolve: @escaping RCTPromiseResolveBlock) {
         guard let idToken = user.idToken?.tokenString else {
             resolve([
-                "type": "noSavedCredentialFound"
+                "type": "noSavedCredentialFound",
+                "data": NSNull()
             ])
             return
         }
-        
-        let userData: [String: Any?] = [
-            "id": user.userID,
-            "name": user.profile?.name,
-            "email": user.profile?.email,
-            "photo": user.profile?.imageURL(withDimension: 120)?.absoluteString,
-            "familyName": user.profile?.familyName,
-            "givenName": user.profile?.givenName
-        ]
         
         let response: [String: Any] = [
             "type": "success",
             "data": [
                 "idToken": idToken,
                 "accessToken": user.accessToken.tokenString,
-                "user": userData
+                "user": userDictionary(for: user)
             ]
         ]
         
         resolve(response)
+    }
+
+    /// The user object returned to JS. Profile fields that Google did not
+    /// provide are `null`, never an empty string.
+    private func userDictionary(for user: GIDGoogleUser) -> [String: Any] {
+        func orNull(_ value: String?) -> Any {
+            guard let value = value, !value.isEmpty else { return NSNull() }
+            return value
+        }
+
+        return [
+            "id": user.userID ?? "",
+            "name": orNull(user.profile?.name),
+            "email": user.profile?.email ?? "",
+            "photo": orNull(user.profile?.imageURL(withDimension: profileImageSize)?.absoluteString),
+            "familyName": orNull(user.profile?.familyName),
+            "givenName": orNull(user.profile?.givenName)
+        ]
     }
     
     private func getPresentingViewController() -> UIViewController? {
