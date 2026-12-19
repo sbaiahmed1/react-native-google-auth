@@ -70,7 +70,7 @@ const RECTANGULAR_RADIUS = 4;
  * It only draws the button: call a sign-in method in `onPress`.
  *
  * @example
- * <GoogleAuthButton onPress={() => GoogleAuth.presentSignIn()} />
+ * <GoogleAuthButton onPress={() => GoogleAuth.signIn()} />
  */
 export function GoogleAuthButton({
   theme = 'light',
@@ -144,6 +144,8 @@ const styles = StyleSheet.create({
     height: LOGO_SIZE,
   },
   label: {
+    // Lets a long label be cut with an ellipsis inside a narrow button
+    flexShrink: 1,
     fontSize: 14,
     lineHeight: 20,
     fontWeight: '500',
