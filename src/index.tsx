@@ -6,6 +6,7 @@ import type {
   NoSavedCredentialFound,
   CancelledResponse,
   OneTapResponse,
+  ExplicitSignInResponse,
   GetTokensResponse,
   RefreshTokensResponse,
   PlayServicesInfo,
@@ -82,6 +83,7 @@ export type {
   NoSavedCredentialFound,
   CancelledResponse,
   OneTapResponse,
+  ExplicitSignInResponse,
   GetTokensResponse,
   RefreshTokensResponse,
   PlayServicesInfo,
@@ -133,10 +135,55 @@ export const GoogleAuth = {
   },
 
   /**
-   * Sign in with Google using One Tap or standard flow
+   * Sign in with Google: restore the previous sign-in when there is one, and
+   * show the sign-in dialog otherwise (see `credentialManagerMode`). For
+   * control over each step, use `signInSilently()`, `createAccount()` and
+   * `presentSignIn()`.
    */
   signIn: (): Promise<OneTapResponse> => {
     return NativeGoogleAuth.signIn();
+  },
+
+  /**
+   * Sign in a user who already signed in to this app, without asking them to
+   * pick an account. Use it when the app starts.
+   *
+   * Resolves `noSavedCredentialFound` when nobody signed in before. On
+   * Android, Google shows a sheet when several accounts signed in to the app,
+   * and dismissing it resolves `cancelled`. iOS never shows UI.
+   */
+  signInSilently: (): Promise<OneTapResponse> => {
+    return NativeGoogleAuth.signInSilently();
+  },
+
+  /**
+   * Let a new user sign in with any Google account on the device. Use it
+   * after `signInSilently()` resolved `noSavedCredentialFound`.
+   *
+   * On Android this is the Credential Manager bottom sheet. It resolves
+   * `noSavedCredentialFound` when the device has no Google account, or when
+   * Google is not showing the sheet because the user dismissed it several
+   * times: fall back to `presentSignIn()`. On iOS it shows the Google sign-in
+   * screen, like `presentSignIn()`.
+   */
+  createAccount: (): Promise<OneTapResponse> => {
+    return NativeGoogleAuth.createAccount();
+  },
+
+  /**
+   * Show the Sign in with Google dialog. Use it when the user taps your
+   * sign-in button. On Android the dialog also lets the user add a Google
+   * account to the device.
+   */
+  presentSignIn: (): Promise<ExplicitSignInResponse> => {
+    return NativeGoogleAuth.presentSignIn();
+  },
+
+  /**
+   * Whether a user signed in on this device and has not signed out since.
+   */
+  hasPreviousSignIn: (): Promise<boolean> => {
+    return NativeGoogleAuth.hasPreviousSignIn();
   },
 
   /**

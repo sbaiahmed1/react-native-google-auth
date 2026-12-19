@@ -542,6 +542,39 @@ if (isSuccessResponse(response)) {
 }
 ```
 
+### Choosing Each Sign-In Step
+
+`signIn()` decides for you. When you want control over each step, call the steps yourself:
+
+| Method | When to call it | Android | iOS |
+|---|---|---|---|
+| `signInSilently()` | When the app starts | Signs in an account that already signed in to the app, with no UI when there is one such account | Restores the previous sign-in, with no UI |
+| `createAccount()` | After `signInSilently()` found nothing | Bottom sheet with every Google account on the device | Google sign-in screen |
+| `presentSignIn()` | When the user taps your sign-in button | Sign in with Google dialog, which can also add an account to the device | Google sign-in screen |
+| `hasPreviousSignIn()` | To decide which screen to show first | `true` when a session is saved on the device | `true` when a previous sign-in can be restored |
+
+```typescript
+import {
+  GoogleAuth,
+  isNoSavedCredentialFoundResponse,
+  isSuccessResponse,
+} from 'react-native-google-auth';
+
+// When the app starts
+let response = await GoogleAuth.signInSilently();
+if (isNoSavedCredentialFoundResponse(response)) {
+  response = await GoogleAuth.createAccount();
+}
+if (isSuccessResponse(response)) {
+  console.log(response.data.user.email);
+}
+
+// When the user taps your sign-in button
+const result = await GoogleAuth.presentSignIn();
+```
+
+`signInSilently()` and `createAccount()` resolve `noSavedCredentialFound` when there is nothing to show. For `createAccount()` on Android that means the device has no Google account, or Google is not showing the sheet for now because the user dismissed it several times. Offer a button that calls `presentSignIn()` in that case.
+
 ### Sign in with Google Button
 
 `GoogleAuthButton` draws a button that follows [Google's branding guidelines](https://developers.google.com/identity/branding-guidelines). It only draws the button, so call a sign-in method in `onPress`.
@@ -720,6 +753,10 @@ On iOS this does nothing, because tokens are refreshed automatically.
 
 - `configure(options: GoogleAuthConfig): Promise<void>`
 - `signIn(): Promise<GoogleAuthResponse>`
+- `signInSilently(): Promise<GoogleAuthResponse>`
+- `createAccount(): Promise<GoogleAuthResponse>`
+- `presentSignIn(): Promise<SignInResponse | CancelledResponse>`
+- `hasPreviousSignIn(): Promise<boolean>`
 - `signOut(): Promise<void>`
 - `getCurrentUser(): Promise<GoogleUser | null>`
 - `getTokens(): Promise<GoogleTokens>`

@@ -1,0 +1,95 @@
+const mockNative = {
+  signIn: jest.fn(),
+  signInSilently: jest.fn(),
+  createAccount: jest.fn(),
+  presentSignIn: jest.fn(),
+  hasPreviousSignIn: jest.fn(),
+};
+
+jest.mock('../NativeGoogleAuth', () => ({
+  __esModule: true,
+  default: {
+    signIn: (...args: unknown[]) => mockNative.signIn(...args),
+    signInSilently: (...args: unknown[]) => mockNative.signInSilently(...args),
+    createAccount: (...args: unknown[]) => mockNative.createAccount(...args),
+    presentSignIn: (...args: unknown[]) => mockNative.presentSignIn(...args),
+    hasPreviousSignIn: (...args: unknown[]) =>
+      mockNative.hasPreviousSignIn(...args),
+  },
+  GoogleAuthScopes: {},
+}));
+
+import {
+  GoogleAuth,
+  isNoSavedCredentialFoundResponse,
+  isSuccessResponse,
+} from '../index';
+
+const success = {
+  type: 'success' as const,
+  data: {
+    idToken: 'id-token',
+    accessToken: null,
+    user: {
+      id: '123',
+      name: 'Ada',
+      email: 'ada@example.com',
+      photo: null,
+      familyName: null,
+      givenName: null,
+    },
+  },
+};
+const noSavedCredential = {
+  type: 'noSavedCredentialFound' as const,
+  data: null,
+};
+
+describe('explicit sign-in methods', () => {
+  beforeEach(() => {
+    Object.values(mockNative).forEach((mock) => mock.mockReset());
+  });
+
+  it.each(['signInSilently', 'createAccount', 'presentSignIn'] as const)(
+    '%s returns the native result and calls nothing else',
+    async (method) => {
+      mockNative[method].mockResolvedValue(success);
+
+      await expect(GoogleAuth[method]()).resolves.toEqual(success);
+
+      expect(mockNative[method]).toHaveBeenCalledTimes(1);
+      Object.entries(mockNative)
+        .filter(([name]) => name !== method)
+        .forEach(([, mock]) => expect(mock).not.toHaveBeenCalled());
+    }
+  );
+
+  it('supports the silent, then create account, then dialog sequence', async () => {
+    mockNative.signInSilently.mockResolvedValue(noSavedCredential);
+    mockNative.createAccount.mockResolvedValue(noSavedCredential);
+    mockNative.presentSignIn.mockResolvedValue(success);
+
+    let result = await GoogleAuth.signInSilently();
+    if (isNoSavedCredentialFoundResponse(result)) {
+      result = await GoogleAuth.createAccount();
+    }
+    const final = isNoSavedCredentialFoundResponse(result)
+      ? await GoogleAuth.presentSignIn()
+      : result;
+
+    expect(isSuccessResponse(final)).toBe(true);
+  });
+
+  it('passes native rejections through', async () => {
+    const error = { code: 'NOT_CONFIGURED', message: 'configure first' };
+    mockNative.presentSignIn.mockRejectedValue(error);
+
+    await expect(GoogleAuth.presentSignIn()).rejects.toBe(error);
+  });
+
+  it('hasPreviousSignIn returns the native boolean', async () => {
+    mockNative.hasPreviousSignIn.mockResolvedValue(true);
+
+    await expect(GoogleAuth.hasPreviousSignIn()).resolves.toBe(true);
+  });
+});
