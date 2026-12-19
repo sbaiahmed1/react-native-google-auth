@@ -573,7 +573,7 @@ if (isSuccessResponse(response)) {
 const result = await GoogleAuth.presentSignIn();
 ```
 
-With `hostedDomain` configured, every sign-in method only accepts accounts of that domain. On Android the bottom sheet and the silent sign-in cannot filter the accounts they offer, so picking an account of another domain rejects with `HOSTED_DOMAIN_MISMATCH`. Check the `hd` claim of the ID token on your backend as well.
+With `hostedDomain` configured, every sign-in method only accepts accounts of that domain, and rejects with `HOSTED_DOMAIN_MISMATCH` otherwise. That happens on Android when the user picks an account of another domain in the bottom sheet, which cannot filter the accounts it offers, and on both platforms when the restored account signed in before the domain was configured. On iOS a rejected account is also signed out. Check the `hd` claim of the ID token on your backend as well.
 
 `signInSilently()` and `createAccount()` resolve `noSavedCredentialFound` when there is nothing to show. For `createAccount()` on Android that means the device has no Google account, or Google is not showing the sheet for now because the user dismissed it several times. Offer a button that calls `presentSignIn()` in that case.
 

@@ -25,7 +25,7 @@ export const GoogleAuthErrorCodes = {
   NOT_SIGNED_IN: 'NOT_SIGNED_IN',
   // The OAuth client or SHA-1 setup in Google Cloud Console is wrong (Android)
   DEVELOPER_ERROR: 'DEVELOPER_ERROR',
-  // The chosen account is outside the `hostedDomain` passed to configure() (Android)
+  // The account is outside the `hostedDomain` passed to configure()
   HOSTED_DOMAIN_MISMATCH: 'HOSTED_DOMAIN_MISMATCH',
 
   // Authorization errors
