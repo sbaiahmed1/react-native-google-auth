@@ -625,8 +625,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   private class PendingBrowser(
     val flow: BrowserSignIn.PendingFlow,
     val promise: Promise,
-    /** The session the flow was started for. */
-    val generation: Long
+    /** The session an authorization was started for. A sign-in starts a new one, and has none. */
+    val generation: Long?
   ) {
     /** The app went behind the browser. */
     var leftApp = false
@@ -670,7 +670,16 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  private fun currentSessionGeneration(): Long = synchronized(credentialLock) { sessionGeneration }
+  /**
+   * The session a browser flow belongs to. An authorization adds to the
+   * session that is signed in, and is void once that session is gone. A
+   * sign-in replaces whatever session there is, so clearing an old session
+   * while its tab is open does not concern it.
+   */
+  private fun generationFor(purpose: BrowserSignIn.Purpose): Long? {
+    if (purpose == BrowserSignIn.Purpose.SIGN_IN) return null
+    return synchronized(credentialLock) { sessionGeneration }
+  }
 
   private fun browserSignIn(promise: Promise, nonce: String?, step: BrowserStep) {
     if (!isConfigured) {
@@ -749,7 +758,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     }
 
     val flow = BrowserSignIn.newFlow(redirectUri, nonce, scopes.distinct(), purpose, expectedUserId)
-    val pending = PendingBrowser(flow, promise, currentSessionGeneration())
+    val pending = PendingBrowser(flow, promise, generationFor(purpose))
     synchronized(browserLock) {
       if (pendingBrowser != null) {
         promise.reject("IN_PROGRESS", "Another sign-in or authorization request is already open in the browser")
@@ -887,7 +896,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   /**
    * Save the tokens of a browser sign-in as the session, and return the
    * sign-in result. Throws when the ID token is not the one that was asked
-   * for, or when the session changed since [generation] was read.
+   * for, or when the session changed since [generation] was read. Without a
+   * generation, the tokens replace whatever session there is.
    *
    * [isNewGrant] is true for the tokens of a sign-in or an authorization, and
    * false for the renewed tokens of the saved session.
@@ -896,7 +906,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     tokens: BrowserTokens,
     expectedNonce: String?,
     expectedUserId: String?,
-    generation: Long,
+    generation: Long?,
     isNewGrant: Boolean
   ): WritableMap {
     val idToken = tokens.idToken
@@ -927,7 +937,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     val accessToken: String?
     synchronized(credentialLock) {
       // A sign-out or another sign-in since this request started wins
-      if (sessionGeneration != generation) throw SessionChangedException()
+      if (generation != null && sessionGeneration != generation) throw SessionChangedException()
 
       // What Google left out of the answer is kept only for the same grant:
       // the same account, signed in through the browser
@@ -1228,7 +1238,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       // An authorization was for one account. Without that account, it is void.
       if (flow.purpose == BrowserSignIn.Purpose.AUTHORIZATION && flow.expectedUserId != signedInUserId()) return
 
-      val generation = currentSessionGeneration()
+      val generation = generationFor(flow.purpose)
       withContext(Dispatchers.IO) {
         saveBrowserTokens(
           tokens = BrowserTokenClient.exchangeCode(clientId, result.code, flow),
@@ -2262,7 +2272,6 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
 
       return try {
         val removed = securePrefs.edit().apply {
-          remove(PREF_PENDING_BROWSER_FLOW)
           remove(PREF_ID_TOKEN)
           remove(PREF_ACCESS_TOKEN)
           remove(PREF_USER_INFO)
