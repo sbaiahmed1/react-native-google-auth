@@ -663,7 +663,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     val user: Map<String, String?>,
     /** The granted scopes, separated by spaces. */
     val grantedScopes: String?,
-    val expiresAt: Long?
+    val expiresAt: Long?,
+    /** Whether these tokens have expired, or are about to. Read together with them. */
+    val needsRenewal: Boolean = false
   ) {
     private fun userMap(): WritableMap = Arguments.createMap().apply {
       USER_FIELDS.forEach { putString(it, user[it]) }
@@ -1137,7 +1139,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       cachedAccessToken,
       USER_FIELDS.associateWith { saved.getString(it) },
       securePrefs.getString(PREF_GRANTED_SCOPES, null),
-      tokenExpiresAt
+      tokenExpiresAt,
+      browserTokensNeedRenewal()
     )
   }
 
@@ -1202,6 +1205,20 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     cachedAccessToken
   }
 
+  /** The tokens of a saved session that did not come from the browser, or null. */
+  private fun otherSessionTokensMap(): WritableMap? = synchronized(credentialLock) {
+    if (isBrowserSession()) return null
+    if (cachedIdToken == null) loadCredentialsSecurely()
+    val idToken = cachedIdToken ?: return null
+    val saved = cachedUserInfo ?: return null
+    Arguments.createMap().apply {
+      putString("idToken", idToken)
+      putString("accessToken", cachedAccessToken)
+      putMap("user", Arguments.createMap().apply { USER_FIELDS.forEach { putString(it, saved.getString(it)) } })
+      tokenExpiresAt?.let { putDouble("expiresAt", it.toDouble()) }
+    }
+  }
+
   /** A Credential Manager sign-in replaces a session that came from the browser. */
   private fun forgetBrowserSessionDetails() {
     try {
@@ -1220,11 +1237,18 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     coroutineScope.launch {
       try {
         val restored = withContext(Dispatchers.IO) { restoreBrowserSession() }
-        if (restored == null) {
-          promise.reject("SIGN_IN_REQUIRED", "No valid session is saved. Sign in again.")
+        if (restored != null) {
+          promise.resolve(restored.tokensMap())
           return@launch
         }
-        promise.resolve(restored.tokensMap())
+        // A Credential Manager sign-in can replace the browser session while
+        // this call is on its way. Its tokens are the session then.
+        val replacement = otherSessionTokensMap()
+        if (replacement != null) {
+          promise.resolve(replacement)
+        } else {
+          promise.reject("SIGN_IN_REQUIRED", "No valid session is saved. Sign in again.")
+        }
       } catch (e: Exception) {
         Log.e(NAME, "Failed to refresh tokens: " + (e.localizedMessage ?: "Unknown error"))
         promise.reject("REFRESH_ERROR", "Failed to refresh tokens: " + (e.localizedMessage ?: "Unknown error"))
@@ -1253,7 +1277,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         // browser. The scopes and the token come from one read of the session.
         var grant = savedBrowserGrant()
         if (grant != null && BrowserSignIn.coversScopes(grant.grantedScopes, scopes)) {
-          if (grant.accessToken == null || browserTokensNeedRenewal()) {
+          if (grant.accessToken == null || grant.needsRenewal) {
             grant = withContext(Dispatchers.IO) { restoreBrowserSession() }
           }
           if (grant?.accessToken != null && BrowserSignIn.coversScopes(grant.grantedScopes, scopes)) {
@@ -1367,14 +1391,22 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
    */
   private suspend fun completeInterruptedBrowserSignIn(redirect: String) {
     try {
-      val flow = loadPendingFlow() ?: return
       val clientId = browserClientId ?: return
-      val result = BrowserSignIn.readRedirect(redirect, flow)
-      if (result is BrowserSignIn.RedirectResult.NotOurs) return
-      // From here the flow is claimed: a sign-out that comes later voids it
-      val signOuts = currentSignOutCount()
-      val generation = generationFor(flow.purpose)
-      clearPendingFlow()
+      val flow: BrowserSignIn.PendingFlow
+      val result: BrowserSignIn.RedirectResult
+      val signOuts: Long
+      val generation: Long?
+      // The flow is claimed under the lock a sign-out removes it under. A
+      // sign-out before this point leaves nothing to claim, and one after it
+      // changes the count that the save checks.
+      synchronized(credentialLock) {
+        flow = loadPendingFlow() ?: return
+        result = BrowserSignIn.readRedirect(redirect, flow)
+        if (result is BrowserSignIn.RedirectResult.NotOurs) return
+        signOuts = signOutCount
+        generation = if (flow.purpose == BrowserSignIn.Purpose.SIGN_IN) null else sessionGeneration
+        clearPendingFlow()
+      }
       if (result !is BrowserSignIn.RedirectResult.Code) return
       // An authorization was for one account. Without that account, it is void.
       if (flow.purpose == BrowserSignIn.Purpose.AUTHORIZATION && flow.expectedUserId != signedInUserId()) return
@@ -1386,7 +1418,10 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           expectedUserId = flow.expectedUserId,
           generation = generation,
           signOuts = signOuts,
-          isNewGrant = true
+          isNewGrant = true,
+          // Nobody is there to ask for consent again. A session that could
+          // not be renewed is not saved: the user signs in again.
+          needsRefreshToken = true
         )
       }
       Log.d(NAME, "Finished a browser sign-in that the app was restarted during")
@@ -2416,10 +2451,14 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       // A sign-out or a revoke also ends a browser flow that is still open
       // (see endBrowserFlowForSignOut). Dropping a session Google no longer
       // accepts does not.
-      if (askedByApp) signOutCount++
+      if (askedByApp) {
+        signOutCount++
+        BrowserRedirect.forget(reactApplicationContext)
+      }
 
       return try {
         val removed = securePrefs.edit().apply {
+          if (askedByApp) remove(PREF_PENDING_BROWSER_FLOW)
           remove(PREF_ID_TOKEN)
           remove(PREF_ACCESS_TOKEN)
           remove(PREF_USER_INFO)

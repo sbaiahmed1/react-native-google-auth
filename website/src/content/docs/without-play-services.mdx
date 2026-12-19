@@ -88,8 +88,8 @@ Supabase and Firebase Authentication take a list of accepted client IDs. Add the
 - `requestAuthorization()` rejects with `INVALID_CONFIG` when you pass `offlineAccess: true`. The app uses the authorization code itself, so there is none to send to your backend.
 - The sign-in response always has an `accessToken`.
 - The device needs a browser. Without one, the sign-in rejects with `NO_BROWSER`.
-- A browser without Custom Tabs opens the page outside your app. The library can't see the user leave that page, so the call stays open until the user finishes, or until your app starts another sign-in or signs out. The earlier call then resolves `cancelled`.
-- Starting a sign-in while another one waits in the browser replaces it. The earlier call resolves `cancelled`.
+- A browser without Custom Tabs opens the page outside your app. The library can't see the user leave that page, so the call stays open until the user finishes, or until your app opens the browser for another sign-in or signs out. The earlier call then resolves `cancelled`.
+- Opening the browser for a new sign-in or authorization replaces the one that waits there. The earlier call resolves `cancelled`. A call that opens no browser, such as `signInSilently()`, replaces nothing.
 - `signOut()` ends a sign-in that waits in the browser. Its call resolves `cancelled`.
 - Google can leave out the token that renews the session, for example after the user installed the app again. The library then opens the browser a second time, on Google's consent screen.
 - The library keeps a refresh token in the encrypted storage of the app, and uses it to renew the session.
