@@ -79,7 +79,7 @@ const handleError = (error: any, operation: string) => {
 // Only known options reach native code, and a nonce has to be usable.
 const toNativeSignInOptions = (options?: SignInOptions): SignInOptions => {
   const nonce = options?.nonce;
-  if (nonce === undefined || nonce === null) {
+  if (nonce === undefined) {
     return {};
   }
   if (typeof nonce !== 'string' || nonce.length === 0) {
