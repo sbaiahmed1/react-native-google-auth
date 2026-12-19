@@ -24,13 +24,16 @@ class BrowserRedirectActivity : Activity() {
   }
 
   private fun handle(intent: Intent?) {
-    intent?.dataString?.let { BrowserRedirect.deliver(it) }
+    val redirect = intent?.dataString
+    if (redirect != null) {
+      BrowserRedirect.deliver(redirect)
 
-    // The browser tab sits on top of the app. Starting the app's own activity
-    // again, without creating a second copy of it, closes the tab.
-    packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
-      launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-      startActivity(launch)
+      // The browser tab sits on top of the app. Starting the app's own activity
+      // again, without creating a second copy of it, closes the tab.
+      packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
+        launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        startActivity(launch)
+      }
     }
     finish()
   }
@@ -39,25 +42,30 @@ class BrowserRedirectActivity : Activity() {
 /** Passes the redirect from [BrowserRedirectActivity] to the module. */
 internal object BrowserRedirect {
   private val lock = Any()
-  private var listener: ((String) -> Unit)? = null
+  private var listener: ((String) -> Boolean)? = null
   private var undelivered: String? = null
 
   /** Called on the main thread with the address Google redirected to. */
   fun deliver(redirect: String) {
-    val current = synchronized(lock) {
-      // With no module listening, the app process was restarted while the
-      // browser was open. The address is kept for the module to pick up.
-      if (listener == null) undelivered = redirect
-      listener
+    val current = synchronized(lock) { listener }
+    val taken = try {
+      current?.invoke(redirect) ?: false
+    } catch (e: Exception) {
+      // An address this activity is sent by another app must not stop the app
+      true
     }
-    current?.invoke(redirect)
+    // With no module listening, or one that is not configured yet, the app's
+    // process was restarted while the browser was open. The address is kept
+    // for the module to pick up.
+    if (!taken) synchronized(lock) { undelivered = redirect }
   }
 
-  fun setListener(newListener: ((String) -> Unit)?) {
+  /** The listener returns false for an address it cannot handle yet. */
+  fun setListener(newListener: ((String) -> Boolean)?) {
     synchronized(lock) { listener = newListener }
   }
 
-  /** The redirect that arrived while no module was listening, once. */
+  /** The redirect that arrived while nobody could handle it, once. */
   fun takeUndelivered(): String? {
     synchronized(lock) {
       val redirect = undelivered

@@ -66,7 +66,8 @@ With the Expo config plugin, you can leave `androidBrowserClientId` out of `conf
 
 Your sign-in code stays the same. On a device without Google Play services:
 
-- `signIn()`, `presentSignIn()` and `createAccount()` open Google's sign-in page in a browser tab. When the user closes the tab, the call resolves `cancelled`.
+- `presentSignIn()` and `createAccount()` open Google's sign-in page in a browser tab. When the user closes the tab, the call resolves `cancelled`.
+- `signIn()` restores the saved session first, and opens the browser tab only when there is none. With `credentialManagerMode: 'silent'` it never opens the tab, and with `'interactive'` it always does.
 - `signInSilently()` restores the saved session without showing anything, and resolves `noSavedCredentialFound` when there is none.
 - `getTokens()` and `refreshTokens()` renew the tokens without showing anything.
 - `requestAuthorization()` opens the browser tab only for scopes the user hasn't granted yet.
