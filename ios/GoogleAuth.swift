@@ -11,6 +11,11 @@ class GoogleAuth: NSObject {
     private var configuredScopes: [String] = []
     private var forceAccountPicker: Bool = false
     private var signInMode: String = "auto" // 'silent', 'interactive' or 'auto'
+
+    // GoogleSignIn keeps a single interactive flow: a second one replaces the
+    // first one's completion handler, whose promise would then never settle.
+    // Only read and written on the main queue.
+    private var isInteractiveFlowActive = false
     private var profileImageSize: UInt = GoogleAuth.defaultProfileImageSize
 
     private static let defaultProfileImageSize: UInt = 120
@@ -156,6 +161,12 @@ class GoogleAuth: NSObject {
     // MARK: - Private Helper Methods
     
     private func performInteractiveSignIn(presentingViewController: UIViewController, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        guard !isInteractiveFlowActive else {
+            reject("IN_PROGRESS", "Another sign-in or authorization request is already in progress", nil)
+            return
+        }
+        isInteractiveFlowActive = true
+
         // Use configured scopes if available
         if !configuredScopes.isEmpty {
             GIDSignIn.sharedInstance.signIn(withPresenting: presentingViewController, hint: nil, additionalScopes: configuredScopes) { [weak self] result, error in
@@ -169,6 +180,8 @@ class GoogleAuth: NSObject {
     }
     
     private func handleSignInResult(result: GIDSignInResult?, error: Error?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        isInteractiveFlowActive = false
+
         if let error = error {
             let nsError = error as NSError
             if nsError.code == GIDSignInError.canceled.rawValue {
@@ -220,6 +233,15 @@ class GoogleAuth: NSObject {
             return
         }
 
+        // A server auth code can only be issued for a server (web) client ID.
+        if (params["offlineAccess"] as? Bool) == true {
+            let serverClientId = GIDSignIn.sharedInstance.configuration?.serverClientID ?? ""
+            if serverClientId.isEmpty {
+                reject("INVALID_CONFIG", "offlineAccess needs a web client ID. Provide webClientId in configure() or set GIDServerClientID in Info.plist.", nil)
+                return
+            }
+        }
+
         // Nothing to ask for: return a fresh access token without showing UI.
         let granted = Set(user.grantedScopes ?? [])
         if Set(requestedScopes).isSubset(of: granted) {
@@ -233,8 +255,15 @@ class GoogleAuth: NSObject {
                 return
             }
 
+            guard !self.isInteractiveFlowActive else {
+                reject("IN_PROGRESS", "Another sign-in or authorization request is already in progress", nil)
+                return
+            }
+            self.isInteractiveFlowActive = true
+
             user.addScopes(requestedScopes, presenting: presentingViewController) { [weak self] result, error in
                 guard let self = self else { return }
+                self.isInteractiveFlowActive = false
 
                 if let nsError = error as NSError? {
                     switch nsError.code {
@@ -268,6 +297,12 @@ class GoogleAuth: NSObject {
                 return
             }
             let current = refreshedUser ?? user
+            // The user may have signed out, or another account signed in, while
+            // the token was refreshed: never hand out a token for someone else.
+            guard let signedIn = GIDSignIn.sharedInstance.currentUser, signedIn.userID == current.userID else {
+                reject("NOT_SIGNED_IN", "The user signed out before the authorization finished", nil)
+                return
+            }
             let authCode: Any = serverAuthCode.map { $0 as Any } ?? NSNull()
             resolve([
                 "type": "success",
