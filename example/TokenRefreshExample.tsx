@@ -153,6 +153,30 @@ const TokenRefreshExample: React.FC = () => {
     }
   };
 
+  const handleRequestAuthorization = async () => {
+    if (loading) return;
+    setLoading(true);
+    try {
+      const result = await GoogleAuth.requestAuthorization({
+        scopes: [GoogleAuthScopes.DRIVE_READONLY],
+      });
+      console.log('Authorization Result:', result.type);
+      if (result.type === 'success') {
+        Alert.alert(
+          'Access Granted',
+          `Access token: ${result.data.accessToken ? 'received' : 'none'}\nScopes: ${result.data.grantedScopes.join(', ')}`
+        );
+      } else {
+        Alert.alert('Access Not Granted', 'The request was cancelled');
+      }
+    } catch (error) {
+      console.log('Authorization Error:', error);
+      Alert.alert('Authorization Error', `Failed to authorize: ${error}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSignOut = async () => {
     if (loading) return;
     setLoading(true);
@@ -229,6 +253,14 @@ const TokenRefreshExample: React.FC = () => {
                     <Text style={styles.buttonText}>Check Play Services</Text>
                   </TouchableOpacity>
                 )}
+
+                <TouchableOpacity
+                  style={[styles.button, loading && styles.buttonDisabled]}
+                  onPress={handleRequestAuthorization}
+                  disabled={loading}
+                >
+                  <Text style={styles.buttonText}>Request Drive Access</Text>
+                </TouchableOpacity>
 
                 <TouchableOpacity
                   style={[
