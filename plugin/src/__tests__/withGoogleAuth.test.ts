@@ -390,6 +390,44 @@ describe('addModularHeadersToPodfile', () => {
     ]);
   });
 
+  it('uses the app target when an extension target comes first', () => {
+    const withExtension = [
+      "target 'ShareExtension' do",
+      "  pod 'SomePod'",
+      'end',
+      '',
+      "target 'MyApp' do",
+      '  config = use_native_modules!',
+      '  use_react_native!(:path => config[:reactNativePath])',
+      'end',
+      '',
+    ].join('\n');
+
+    const lines = addModularHeadersToPodfile(withExtension)!.split('\n');
+
+    expect(lines.slice(0, 3)).toEqual([
+      "target 'ShareExtension' do",
+      "  pod 'SomePod'",
+      'end',
+    ]);
+    expect(lines.slice(4, 8)).toEqual([
+      "target 'MyApp' do",
+      `  ${PODFILE_MODULAR_HEADERS_MARKER}`,
+      "  pod 'GoogleUtilities', :modular_headers => true",
+      "  pod 'RecaptchaInterop', :modular_headers => true",
+    ]);
+  });
+
+  it('falls back to the first target when none links React Native', () => {
+    const plain = ["target 'MyApp' do", "  pod 'SomePod'", 'end', ''].join(
+      '\n'
+    );
+
+    expect(addModularHeadersToPodfile(plain)!.split('\n')[1]).toBe(
+      `  ${PODFILE_MODULAR_HEADERS_MARKER}`
+    );
+  });
+
   it('changes nothing on a second run', () => {
     const once = addModularHeadersToPodfile(podfile)!;
 
