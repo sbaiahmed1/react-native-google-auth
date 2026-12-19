@@ -8,8 +8,14 @@ import * as os from 'os';
 import * as path from 'path';
 
 import withGoogleAuth, {
+  ANDROID_BROWSER_CLIENT_ID_RESOURCE,
+  ANDROID_BROWSER_GENERATED_MARKER_RESOURCE,
+  ANDROID_BROWSER_GENERATED_META,
+  ANDROID_BROWSER_REDIRECT_ACTIVITY,
   ANDROID_GENERATED_MARKER_RESOURCE,
   ANDROID_WEB_CLIENT_ID_RESOURCE,
+  updateAndroidBrowserClientId,
+  updateBrowserRedirectActivity,
   IOS_GENERATED_MARKER_KEY,
   copyGoogleServicesJson,
   addModularHeadersToPodfile,
@@ -94,6 +100,11 @@ const introspect = async (
     androidWebClientId: strings.find(
       (item) => item.$?.name === ANDROID_WEB_CLIENT_ID_RESOURCE
     )?._ as string | undefined,
+    androidBrowserClientId: strings.find(
+      (item) => item.$?.name === ANDROID_BROWSER_CLIENT_ID_RESOURCE
+    )?._ as string | undefined,
+    androidActivities: (result._internal.modResults.android.manifest?.manifest
+      ?.application?.[0]?.activity ?? []) as any[],
   };
 };
 
@@ -337,6 +348,145 @@ describe('updateAndroidWebClientId', () => {
     expect(names(strings)).toEqual({
       [ANDROID_WEB_CLIENT_ID_RESOURCE]: '222-web.apps.googleusercontent.com',
     });
+  });
+});
+
+describe('browser sign-in on Android', () => {
+  const redirectActivities = (application: any) =>
+    (application.activity ?? []).filter(
+      (activity: any) =>
+        activity.$['android:name'] === ANDROID_BROWSER_REDIRECT_ACTIVITY
+    );
+  const schemes = (activity: any): string[] =>
+    (activity['intent-filter'] ?? []).flatMap((filter: any) =>
+      (filter.data ?? []).map((data: any) => data.$['android:scheme'])
+    );
+  const mainActivity = () => ({
+    $: { 'android:name': '.MainActivity' as const },
+  });
+
+  it('writes the client ID and records it', () => {
+    const strings: any = updateAndroidBrowserClientId(
+      { resources: {} },
+      ANDROID_CLIENT_ID
+    );
+    expect(strings.resources.string.map((item: any) => item.$.name)).toEqual([
+      ANDROID_BROWSER_CLIENT_ID_RESOURCE,
+      ANDROID_BROWSER_GENERATED_MARKER_RESOURCE,
+    ]);
+  });
+
+  it('removes the client ID it wrote when the option is dropped', () => {
+    const written = updateAndroidBrowserClientId(
+      { resources: {} },
+      ANDROID_CLIENT_ID
+    );
+    const strings: any = updateAndroidBrowserClientId(written, undefined);
+    expect(strings.resources.string).toEqual([]);
+  });
+
+  it('registers the reversed client ID as the redirect scheme', () => {
+    const application: any = updateBrowserRedirectActivity(
+      { $: { 'android:name': '.MainApplication' }, activity: [mainActivity()] },
+      ANDROID_CLIENT_ID
+    );
+
+    expect(application.activity).toHaveLength(2);
+    const [redirect] = redirectActivities(application);
+    expect(redirect.$['android:exported']).toBe('true');
+    expect(schemes(redirect)).toEqual([
+      'com.googleusercontent.apps.111-android',
+    ]);
+    const [filter] = redirect['intent-filter'];
+    expect(filter.action[0].$['android:name']).toBe(
+      'android.intent.action.VIEW'
+    );
+    expect(
+      filter.category.map((category: any) => category.$['android:name'])
+    ).toEqual([
+      'android.intent.category.DEFAULT',
+      'android.intent.category.BROWSABLE',
+    ]);
+  });
+
+  it('replaces its own entry and does not add a second one', () => {
+    const application: any = { $: {}, activity: [mainActivity()] };
+    updateBrowserRedirectActivity(application, ANDROID_CLIENT_ID);
+    updateBrowserRedirectActivity(
+      application,
+      '222-android.apps.googleusercontent.com'
+    );
+
+    const redirects = redirectActivities(application);
+    expect(redirects).toHaveLength(1);
+    expect(schemes(redirects[0])).toEqual([
+      'com.googleusercontent.apps.222-android',
+    ]);
+  });
+
+  it('removes its own entry when the option is dropped', () => {
+    const application: any = { $: {}, activity: [mainActivity()] };
+    updateBrowserRedirectActivity(application, ANDROID_CLIENT_ID);
+    updateBrowserRedirectActivity(application, undefined);
+
+    expect(application.activity).toEqual([mainActivity()]);
+  });
+
+  it('leaves an entry that was written by hand alone', () => {
+    const manual = {
+      '$': { 'android:name': ANDROID_BROWSER_REDIRECT_ACTIVITY },
+      'intent-filter': [{ data: [{ $: { 'android:scheme': 'my.scheme' } }] }],
+    };
+    const application: any = { $: {}, activity: [manual] };
+
+    updateBrowserRedirectActivity(application, ANDROID_CLIENT_ID);
+    expect(application.activity).toEqual([manual]);
+    updateBrowserRedirectActivity(application, undefined);
+    expect(application.activity).toEqual([manual]);
+  });
+
+  it('is applied by the plugin from the androidBrowserClientId option', async () => {
+    const result = await introspect({
+      iosClientId: IOS_CLIENT_ID,
+      webClientId: WEB_CLIENT_ID,
+      androidBrowserClientId: ANDROID_CLIENT_ID,
+    });
+
+    expect(result.androidBrowserClientId).toBe(ANDROID_CLIENT_ID);
+    const redirects = result.androidActivities.filter(
+      (activity) =>
+        activity.$['android:name'] === ANDROID_BROWSER_REDIRECT_ACTIVITY
+    );
+    expect(redirects).toHaveLength(1);
+    expect(schemes(redirects[0])).toEqual([
+      'com.googleusercontent.apps.111-android',
+    ]);
+    expect(redirects[0]['meta-data'][0].$['android:name']).toBe(
+      ANDROID_BROWSER_GENERATED_META
+    );
+  });
+
+  it('writes nothing without the option', async () => {
+    const result = await introspect({
+      iosClientId: IOS_CLIENT_ID,
+      webClientId: WEB_CLIENT_ID,
+    });
+
+    expect(result.androidBrowserClientId).toBeUndefined();
+    expect(
+      result.androidActivities.some(
+        (activity) =>
+          activity.$['android:name'] === ANDROID_BROWSER_REDIRECT_ACTIVITY
+      )
+    ).toBe(false);
+  });
+
+  it('rejects a value that is not a client ID', () => {
+    expect(() =>
+      (withGoogleAuth as any)(baseConfig(), {
+        androidBrowserClientId: 'not-a-client-id',
+      })
+    ).toThrow(/androidBrowserClientId/);
   });
 });
 

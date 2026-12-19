@@ -1,2 +1,26 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Lets the library find the browser that opens the sign-in page in a Custom Tab -->
+  <queries>
+    <intent>
+      <action android:name="android.support.customtabs.action.CustomTabsService" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <category android:name="android.intent.category.BROWSABLE" />
+      <data android:scheme="https" />
+    </intent>
+  </queries>
+
+  <application>
+    <!--
+      Receives the redirect of a browser sign-in. It has no intent filter here:
+      an app that turns the browser sign-in on declares the filter for its own
+      redirect scheme on this activity (the Expo config plugin writes it).
+    -->
+    <activity
+      android:name="com.googleauth.BrowserRedirectActivity"
+      android:exported="true"
+      android:noHistory="true"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+  </application>
 </manifest>

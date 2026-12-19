@@ -1,0 +1,227 @@
+package com.googleauth
+
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+/**
+ * Sign in with Google through the browser, for devices without Google Play
+ * services: the OAuth 2.0 authorization code flow with PKCE, as Google
+ * documents it for installed apps.
+ *
+ * This object only builds and reads the requests. It uses no Android framework
+ * class, so that it can be unit tested on the JVM.
+ */
+internal object BrowserSignIn {
+
+  const val AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
+  const val TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
+  const val REVOCATION_ENDPOINT = "https://oauth2.googleapis.com/revoke"
+
+  /** The scopes of a sign-in: who the user is. */
+  val SIGN_IN_SCOPES = listOf("openid", "email", "profile")
+
+  /** Shows the account chooser, also when one account is signed in to the browser. */
+  const val PROMPT_SELECT_ACCOUNT = "select_account"
+  /** Shows the consent screen again. Google then returns a refresh token again. */
+  const val PROMPT_CONSENT = "consent"
+
+  private const val CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
+  private const val REDIRECT_PATH = ":/oauth2redirect"
+
+  /** What a browser flow is for. */
+  enum class Purpose { SIGN_IN, AUTHORIZATION }
+
+  /** What one browser flow has to remember until Google redirects back. */
+  data class PendingFlow(
+    val state: String,
+    val codeVerifier: String,
+    val redirectUri: String,
+    val nonce: String?,
+    val scopes: List<String>,
+    val purpose: Purpose = Purpose.SIGN_IN,
+    /** The account an authorization is for. A sign-in accepts any account. */
+    val expectedUserId: String? = null
+  )
+
+  /** What the redirect from Google says. */
+  sealed class RedirectResult {
+    data class Code(val code: String) : RedirectResult()
+    /** The user refused on Google's page. */
+    object Denied : RedirectResult()
+    data class Failed(val message: String) : RedirectResult()
+    /** The redirect belongs to another flow, or to nobody. */
+    object NotOurs : RedirectResult()
+  }
+
+  /**
+   * The URL scheme Google redirects to for a client ID: the client ID with its
+   * parts in reverse order, as on iOS. Null when the value is not a client ID.
+   */
+  fun redirectScheme(clientId: String): String? {
+    val id = clientId.trim()
+    if (!id.endsWith(CLIENT_ID_SUFFIX) || id.length == CLIENT_ID_SUFFIX.length) return null
+    return "com.googleusercontent.apps." + id.removeSuffix(CLIENT_ID_SUFFIX)
+  }
+
+  fun defaultRedirectUri(clientId: String): String? = redirectScheme(clientId)?.let { it + REDIRECT_PATH }
+
+  /** A new flow, with a random state and PKCE verifier. */
+  fun newFlow(
+    redirectUri: String,
+    nonce: String?,
+    scopes: List<String>,
+    purpose: Purpose = Purpose.SIGN_IN,
+    expectedUserId: String? = null,
+    random: SecureRandom = SecureRandom()
+  ): PendingFlow {
+    return PendingFlow(
+      state = randomToken(random, 16),
+      codeVerifier = randomToken(random, 32),
+      redirectUri = redirectUri,
+      nonce = nonce,
+      scopes = scopes,
+      purpose = purpose,
+      expectedUserId = expectedUserId
+    )
+  }
+
+  /** The page to open in the browser. */
+  fun authorizationUrl(
+    clientId: String,
+    flow: PendingFlow,
+    hostedDomain: String? = null,
+    loginHint: String? = null,
+    prompt: String? = null
+  ): String {
+    val params = linkedMapOf(
+      "client_id" to clientId,
+      "redirect_uri" to flow.redirectUri,
+      "response_type" to "code",
+      "scope" to flow.scopes.joinToString(" "),
+      "state" to flow.state,
+      "code_challenge" to codeChallenge(flow.codeVerifier),
+      "code_challenge_method" to "S256",
+      // Asks for the refresh token that renews the session
+      "access_type" to "offline",
+      // Scopes granted earlier stay granted when more are asked for
+      "include_granted_scopes" to "true"
+    )
+    flow.nonce?.let { params["nonce"] = it }
+    hostedDomain?.takeIf { it.isNotBlank() }?.let { params["hd"] = it }
+    loginHint?.takeIf { it.isNotBlank() }?.let { params["login_hint"] = it }
+    prompt?.let { params["prompt"] = it }
+    return AUTHORIZATION_ENDPOINT + "?" + formEncode(params)
+  }
+
+  /** Whether an address is the redirect of the flow with this address and state. */
+  fun isRedirectOf(redirect: String, redirectUri: String, state: String): Boolean =
+    redirectParams(redirect, redirectUri, state) != null
+
+  /** The parameters of the redirect of a flow, or null for any other address. */
+  private fun redirectParams(redirect: String, redirectUri: String, state: String): Map<String, String>? {
+    // The address before the query has to be the registered one, exactly
+    val target = redirect.substringBefore('#').substringBefore('?')
+    if (target != redirectUri.substringBefore('?')) return null
+
+    val params = parseQuery(redirect.substringBefore('#').substringAfter('?', "")) ?: return null
+    // Parameters that are part of the registered address come back unchanged
+    val fixed = parseQuery(redirectUri.substringAfter('?', "")) ?: return null
+    if (fixed.any { (name, value) -> params[name] != value }) return null
+    return params.takeIf { it["state"] == state }
+  }
+
+  /** Read the address Google redirected to. */
+  fun readRedirect(redirect: String, flow: PendingFlow): RedirectResult {
+    val params = redirectParams(redirect, flow.redirectUri, flow.state) ?: return RedirectResult.NotOurs
+
+    val error = params["error"]
+    if (error != null) {
+      return if (error == "access_denied") RedirectResult.Denied else RedirectResult.Failed(error)
+    }
+    val code = params["code"]
+    return if (code.isNullOrEmpty()) RedirectResult.Failed("Google returned no authorization code") else RedirectResult.Code(code)
+  }
+
+  /** The body that exchanges the code for tokens. An Android client has no secret. */
+  fun codeExchangeBody(clientId: String, code: String, flow: PendingFlow): String {
+    return formEncode(
+      linkedMapOf(
+        "client_id" to clientId,
+        "code" to code,
+        "code_verifier" to flow.codeVerifier,
+        "grant_type" to "authorization_code",
+        "redirect_uri" to flow.redirectUri
+      )
+    )
+  }
+
+  /** The body that gets new tokens from a refresh token. */
+  fun refreshBody(clientId: String, refreshToken: String): String {
+    return formEncode(
+      linkedMapOf(
+        "client_id" to clientId,
+        "grant_type" to "refresh_token",
+        "refresh_token" to refreshToken
+      )
+    )
+  }
+
+  fun revocationBody(token: String): String = formEncode(linkedMapOf("token" to token))
+
+  /** The PKCE code challenge of a verifier: its SHA-256 hash, in base64url without padding. */
+  fun codeChallenge(codeVerifier: String): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(codeVerifier.toByteArray(Charsets.US_ASCII))
+    return base64Url(digest)
+  }
+
+  /** Base64url without padding (RFC 4648 section 5). */
+  fun base64Url(bytes: ByteArray): String {
+    val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    val out = StringBuilder((bytes.size * 4 + 2) / 3)
+    var index = 0
+    while (index < bytes.size) {
+      val b0 = bytes[index].toInt() and 0xFF
+      val b1 = if (index + 1 < bytes.size) bytes[index + 1].toInt() and 0xFF else -1
+      val b2 = if (index + 2 < bytes.size) bytes[index + 2].toInt() and 0xFF else -1
+      out.append(alphabet[b0 shr 2])
+      out.append(alphabet[((b0 and 0x03) shl 4) or (if (b1 >= 0) b1 shr 4 else 0)])
+      if (b1 >= 0) out.append(alphabet[((b1 and 0x0F) shl 2) or (if (b2 >= 0) b2 shr 6 else 0)])
+      if (b2 >= 0) out.append(alphabet[b2 and 0x3F])
+      index += 3
+    }
+    return out.toString()
+  }
+
+  /** Whether every wanted scope is in a space-separated list of granted scopes. */
+  fun coversScopes(granted: String?, wanted: List<String>): Boolean {
+    val have = granted.orEmpty().split(' ').filter { it.isNotBlank() }.toSet()
+    return wanted.all { it in have }
+  }
+
+  private fun randomToken(random: SecureRandom, byteCount: Int): String {
+    val bytes = ByteArray(byteCount)
+    random.nextBytes(bytes)
+    return base64Url(bytes)
+  }
+
+  private fun formEncode(params: Map<String, String>): String {
+    return params.entries.joinToString("&") { (name, value) ->
+      URLEncoder.encode(name, "UTF-8") + "=" + URLEncoder.encode(value, "UTF-8")
+    }
+  }
+
+  /** The parameters of a query, or null when it is not valid percent-encoding. */
+  private fun parseQuery(query: String): Map<String, String>? {
+    if (query.isEmpty()) return emptyMap()
+    return try {
+      query.split('&').mapNotNull { pair ->
+        val name = pair.substringBefore('=')
+        if (name.isEmpty()) null else URLDecoder.decode(name, "UTF-8") to URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
+      }.toMap()
+    } catch (e: IllegalArgumentException) {
+      null
+    }
+  }
+}

@@ -37,3 +37,4 @@ When you remove `webClientId` from the plugin options, the next prebuild removes
 
 - The web client ID in `res/values/strings.xml`, as `google_auth_web_client_id`. The library uses it when you call `configure()` without a client ID.
 - A copy of `google-services.json` in `android/app`, for projects that apply the Google Services Gradle plugin themselves.
+- With `androidBrowserClientId`, that client ID in `res/values/strings.xml` as `google_auth_browser_client_id`, and its redirect scheme in `AndroidManifest.xml`. They turn on the [browser sign-in](/react-native-google-auth/docs/without-play-services). When you remove the option, the next prebuild removes both.

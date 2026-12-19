@@ -2,6 +2,11 @@ package com.googleauth
 
 import android.accounts.Account
 import android.app.Activity
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.browser.customtabs.CustomTabsClient
+import androidx.browser.customtabs.CustomTabsIntent
 import android.content.Intent
 import android.content.SharedPreferences
 import android.util.Log
@@ -44,7 +49,7 @@ import android.util.Base64
 
 @ReactModule(name = GoogleAuthModule.NAME)
 class GoogleAuthModule(reactContext: ReactApplicationContext) :
-  NativeGoogleAuthSpec(reactContext), LifecycleObserver {
+  NativeGoogleAuthSpec(reactContext), LifecycleObserver, LifecycleEventListener {
 
   private var credentialManager: CredentialManager? = null
   private var webClientId: String? = null
@@ -89,6 +94,22 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   private var activeSignIns = 0
   private var isRevokingAccess = false
 
+  // Browser sign-in, for devices without Google Play services. It is off until
+  // the app gives a client ID for it.
+  private var browserClientId: String? = null
+  private var browserRedirectUri: String? = null
+  private var browserMode: String = BROWSER_MODE_FALLBACK
+  private val browserLock = Any()
+  private var pendingBrowser: PendingBrowser? = null
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private var browserCancellation: Runnable? = null
+  // Counts the sessions of this process, under credentialLock. Work that
+  // started for one session must not save its result over another.
+  private var sessionGeneration = 0L
+  // Counts the times the app signed out or revoked access, under
+  // credentialLock. A sign-in that started before one must not undo it.
+  private var signOutCount = 0L
+
   // Authorization: the promise waiting for the consent screen to come back
   private val authorizationLock = Any()
   private var pendingAuthorizationPromise: Promise? = null
@@ -107,6 +128,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       ProcessLifecycleOwner.get().lifecycle.addObserver(this)
     }
     reactApplicationContext.addActivityEventListener(authorizationResultListener)
+    reactApplicationContext.addLifecycleEventListener(this)
+    BrowserRedirect.setListener { redirect -> onBrowserRedirect(redirect) }
   }
   
   // TurboModule teardown calls invalidate(); the legacy bridge calls
@@ -118,6 +141,17 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
 
   private fun cleanUpAuthorization() {
     reactApplicationContext.removeActivityEventListener(authorizationResultListener)
+    reactApplicationContext.removeLifecycleEventListener(this)
+    BrowserRedirect.setListener(null)
+    cancelBrowserCancellation()
+    takePendingBrowser()?.let { pending ->
+      // The request is rejected, so neither a redirect that comes later nor a
+      // code exchange that is still running may sign anybody in
+      pending.abandoned = true
+      clearPendingFlow()
+      endSignIn()
+      pending.promise.reject(pending.errorCode, "The app was reloaded before the browser sign-in finished")
+    }
     takePendingAuthorizationPromise()?.reject(
       "AUTHORIZATION_ERROR",
       "The app was reloaded before the authorization finished"
@@ -213,12 +247,41 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       
       // Validate and store scopes
       validateAndStoreScopes()
-      
+
+      // Browser sign-in: off unless the app gives a client ID for it
+      val requestedBrowserMode = params.getString("androidBrowserMode") ?: BROWSER_MODE_FALLBACK
+      if (requestedBrowserMode != BROWSER_MODE_FALLBACK && requestedBrowserMode != BROWSER_MODE_ALWAYS) {
+        promise.reject("INVALID_CONFIG", "androidBrowserMode must be 'fallback' or 'always'")
+        return
+      }
+      val requestedBrowserClientId = (params.getString("androidBrowserClientId")
+        ?: getClientIdFromStringResource("google_auth_browser_client_id"))?.takeIf { it.isNotBlank() }
+      if (requestedBrowserClientId != null && !isValidClientIdFormat(requestedBrowserClientId)) {
+        promise.reject("INVALID_CONFIG", "Invalid androidBrowserClientId format: ${maskClientId(requestedBrowserClientId)}")
+        return
+      }
+      browserMode = requestedBrowserMode
+      browserClientId = requestedBrowserClientId
+      browserRedirectUri = params.getString("androidBrowserRedirectUri")?.takeIf { it.isNotBlank() }
+        ?: requestedBrowserClientId?.let { BrowserSignIn.defaultRedirectUri(it) }
+
       credentialManager = CredentialManager.create(reactApplicationContext)
       isConfigured = true
-      
+
       Log.d(NAME, "Google Auth configured successfully with client ID: ${maskClientId(clientId)}")
-      promise.resolve(null)
+
+      // A browser sign-in may have finished while the app's process was
+      // restarted. Its session is saved before configure() resolves, so that
+      // a silent sign-in right after finds it.
+      val interrupted = BrowserRedirect.takeUndeliveredAndMarkReady()
+      if (interrupted == null) {
+        promise.resolve(null)
+      } else {
+        coroutineScope.launch {
+          completeInterruptedBrowserSignIn(interrupted)
+          promise.resolve(null)
+        }
+      }
     } catch (e: Exception) {
       Log.e(NAME, "Configuration failed: ${e.localizedMessage ?: "Unknown error"}")
       promise.reject("CONFIG_ERROR", "Failed to configure Google Auth: ${e.localizedMessage ?: "Unknown error"}", e)
@@ -229,6 +292,15 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
 
   override fun signIn(options: ReadableMap, promise: Promise) {
     val nonce = nonceFrom(options)
+    if (usesBrowserSignIn()) {
+      val step = when (credentialManagerMode) {
+        "silent" -> BrowserStep.SILENT
+        "interactive" -> BrowserStep.INTERACTIVE
+        else -> BrowserStep.AUTO
+      }
+      browserSignIn(promise, nonce, step)
+      return
+    }
     launchSignIn(promise) { activity ->
       when (credentialManagerMode) {
         // Silent mode only - no fallback to interactive
@@ -255,18 +327,30 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   /** Sign in an account that already authorized this app, without the account picker. */
   override fun signInSilently(options: ReadableMap, promise: Promise) {
     val nonce = nonceFrom(options)
+    if (usesBrowserSignIn()) {
+      browserSignIn(promise, nonce, BrowserStep.SILENT)
+      return
+    }
     launchSignIn(promise) { activity -> silentSignInResult(activity, autoSelect = true, nonce = nonce) }
   }
 
   /** Offer every Google account on the device in the bottom sheet, for a first sign-in. */
   override fun createAccount(options: ReadableMap, promise: Promise) {
     val nonce = nonceFrom(options)
+    if (usesBrowserSignIn()) {
+      browserSignIn(promise, nonce, BrowserStep.INTERACTIVE)
+      return
+    }
     launchSignIn(promise) { activity -> performCreateAccount(activity, nonce) }
   }
 
   /** Show the Sign in with Google dialog, for a button tap. */
   override fun presentSignIn(options: ReadableMap, promise: Promise) {
     val nonce = nonceFrom(options)
+    if (usesBrowserSignIn()) {
+      browserSignIn(promise, nonce, BrowserStep.INTERACTIVE)
+      return
+    }
     launchSignIn(promise) { activity -> performInteractiveSignIn(activity, nonce) }
   }
 
@@ -384,6 +468,11 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
 
     val offlineAccess = params.hasKey("offlineAccess") && params.getBoolean("offlineAccess")
     val forceConsent = params.hasKey("forceConsent") && params.getBoolean("forceConsent")
+
+    if (usesBrowserSignIn()) {
+      browserRequestAuthorization(scopes.map { it.scopeUri }, offlineAccess, promise)
+      return
+    }
 
     val activity = getValidActivity()
     if (activity == null) {
@@ -533,6 +622,779 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  // MARK: - Browser sign-in (devices without Google Play services)
+
+  private enum class BrowserStep { SILENT, AUTO, INTERACTIVE }
+
+  /** A browser flow that is waiting for Google to redirect back. */
+  private class PendingBrowser(
+    val flow: BrowserSignIn.PendingFlow,
+    val promise: Promise,
+    /** The session an authorization was started for. A sign-in starts a new one, and has none. */
+    val generation: Long?,
+    /** How often the app had signed out when the flow started. */
+    val signOuts: Long
+  ) {
+    /** The page is in a tab on top of the app, so the app only comes back when the tab closes. */
+    var closesWithTab = false
+    /** The app went behind the browser. */
+    var leftApp = false
+    /** Google redirected back, and the code is being exchanged. */
+    var redirected = false
+    /** The browser was opened a second time, to ask for the refresh token. */
+    var askedForConsent = false
+    /** The request was settled without its result. What is still running for it saves nothing. */
+    @Volatile var abandoned = false
+
+    val isSignIn: Boolean
+      get() = flow.purpose == BrowserSignIn.Purpose.SIGN_IN
+
+    val errorCode: String
+      get() = if (isSignIn) "SIGN_IN_ERROR" else "AUTHORIZATION_ERROR"
+
+    fun cancelledMap(module: GoogleAuthModule): WritableMap =
+      if (isSignIn) module.cancelledSignInMap() else module.cancelledAuthorizationMap()
+  }
+
+  /** The session as one save or one read of it, so that a result never mixes two sessions. */
+  private class BrowserGrant(
+    val idToken: String,
+    val accessToken: String?,
+    val user: Map<String, String?>,
+    /** The granted scopes, separated by spaces. */
+    val grantedScopes: String?,
+    val expiresAt: Long?
+  ) {
+    private fun userMap(): WritableMap = Arguments.createMap().apply {
+      USER_FIELDS.forEach { putString(it, user[it]) }
+    }
+
+    fun signInMap(): WritableMap = Arguments.createMap().apply {
+      putString("type", "success")
+      putMap("data", Arguments.createMap().apply {
+        putString("idToken", idToken)
+        putString("accessToken", accessToken)
+        putMap("user", userMap())
+      })
+    }
+
+    fun authorizationMap(): WritableMap = Arguments.createMap().apply {
+      putString("type", "success")
+      putMap("data", Arguments.createMap().apply {
+        putString("accessToken", accessToken)
+        putArray("grantedScopes", Arguments.createArray().apply {
+          grantedScopes.orEmpty().split(' ').filter { it.isNotBlank() }.forEach { pushString(it) }
+        })
+        putNull("serverAuthCode")
+      })
+    }
+
+    fun tokensMap(): WritableMap = Arguments.createMap().apply {
+      putString("idToken", idToken)
+      putString("accessToken", accessToken)
+      putMap("user", userMap())
+      expiresAt?.let { putDouble("expiresAt", it.toDouble()) }
+    }
+  }
+
+  private fun isPlayServicesAvailable(): Boolean {
+    return try {
+      GoogleApiAvailability.getInstance()
+        .isGooglePlayServicesAvailable(reactApplicationContext) == ConnectionResult.SUCCESS
+    } catch (e: Exception) {
+      false
+    }
+  }
+
+  /**
+   * Whether sign-in goes through the browser: the app turned it on with a
+   * client ID, and either the device has no Google Play services or the app
+   * asked for the browser on every device.
+   */
+  private fun usesBrowserSignIn(): Boolean {
+    return browserClientId != null && (browserMode == BROWSER_MODE_ALWAYS || !isPlayServicesAvailable())
+  }
+
+  /** Whether the saved session was signed in through the browser. */
+  private fun isBrowserSession(): Boolean {
+    return try {
+      securePrefs.getString(PREF_SESSION_SOURCE, null) == SESSION_SOURCE_BROWSER
+    } catch (e: Exception) {
+      false
+    }
+  }
+
+  private fun currentSignOutCount(): Long = synchronized(credentialLock) { signOutCount }
+
+  /**
+   * The session a browser flow belongs to. An authorization adds to the
+   * session that is signed in, and is void once that session is gone. A
+   * sign-in replaces whatever session there is, so dropping a session Google
+   * no longer accepts while its tab is open does not concern it. A sign-out
+   * does: see [signOutCount].
+   */
+  private fun generationFor(purpose: BrowserSignIn.Purpose): Long? {
+    if (purpose == BrowserSignIn.Purpose.SIGN_IN) return null
+    return synchronized(credentialLock) { sessionGeneration }
+  }
+
+  private fun browserSignIn(promise: Promise, nonce: String?, step: BrowserStep) {
+    if (!isConfigured) {
+      promise.reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in")
+      return
+    }
+    if (!tryBeginSignIn()) {
+      promise.reject("IN_PROGRESS", "Access is being revoked. Sign in again once revokeAccess() has settled")
+      return
+    }
+
+    coroutineScope.launch {
+      // Once the browser is open, the sign-in ends when the redirect is handled
+      var waitingForBrowser = false
+      try {
+        // A restored session returns an ID token Google issued earlier, which
+        // cannot contain a new nonce. With a nonce there is nothing to restore.
+        if (step != BrowserStep.INTERACTIVE && nonce == null) {
+          val restored = withContext(Dispatchers.IO) { restoreBrowserSession() }
+          if (restored != null) {
+            promise.resolve(restored.signInMap())
+            return@launch
+          }
+        }
+        if (step == BrowserStep.SILENT) {
+          promise.resolve(noSavedCredentialFoundMap())
+          return@launch
+        }
+
+        val activity = getValidActivity()
+        if (activity == null) {
+          promise.reject("NO_ACTIVITY", "No valid activity available. Please ensure the app is in the foreground.")
+          return@launch
+        }
+        waitingForBrowser = openBrowser(
+          activity = activity,
+          promise = promise,
+          purpose = BrowserSignIn.Purpose.SIGN_IN,
+          expectedUserId = null,
+          scopes = BrowserSignIn.SIGN_IN_SCOPES + configuredScopes.orEmpty(),
+          nonce = nonce,
+          prompt = if (step == BrowserStep.INTERACTIVE) BrowserSignIn.PROMPT_SELECT_ACCOUNT else null,
+          loginHint = null
+        )
+      } catch (e: HostedDomainMismatchException) {
+        promise.reject("HOSTED_DOMAIN_MISMATCH", e.message ?: "The account is not in the configured hosted domain")
+      } catch (e: Exception) {
+        Log.e(NAME, "Browser sign-in failed: " + (e.localizedMessage ?: "Unknown error"))
+        promise.reject("SIGN_IN_ERROR", "Sign in failed: " + (e.localizedMessage ?: "Unknown error"))
+      } finally {
+        if (!waitingForBrowser) endSignIn()
+      }
+    }
+  }
+
+  /**
+   * Start a browser flow and open Google's page for it. Returns whether the
+   * page was opened. When it was not, [promise] is already rejected.
+   *
+   * A flow that is still waiting in the browser is replaced: its call
+   * resolves `cancelled`.
+   */
+  private fun openBrowser(
+    activity: Activity,
+    promise: Promise,
+    purpose: BrowserSignIn.Purpose,
+    expectedUserId: String?,
+    scopes: List<String>,
+    nonce: String?,
+    prompt: String?,
+    loginHint: String?
+  ): Boolean {
+    val redirectUri = browserRedirectUri
+    if (browserClientId == null || redirectUri == null) {
+      promise.reject("INVALID_CONFIG", "Signing in through the browser needs androidBrowserClientId in configure().")
+      return false
+    }
+
+    val flow = BrowserSignIn.newFlow(redirectUri, nonce, scopes.distinct(), purpose, expectedUserId)
+    val pending = PendingBrowser(flow, promise, generationFor(purpose), currentSignOutCount())
+    val replaced: PendingBrowser?
+    synchronized(browserLock) {
+      val current = pendingBrowser
+      if (current != null && current.redirected) {
+        promise.reject("IN_PROGRESS", "Another sign-in or authorization request is finishing")
+        return false
+      }
+      replaced = current
+      pendingBrowser = pending
+    }
+    replaced?.let { old ->
+      old.abandoned = true
+      cancelBrowserCancellation()
+      endSignIn()
+      old.promise.resolve(old.cancelledMap(this))
+    }
+    return launchBrowser(activity, pending, prompt, loginHint)
+  }
+
+  /**
+   * Open Google's page for a flow that is already the pending one: in a
+   * Custom Tab, or in the default browser when no browser on the device has
+   * Custom Tabs. Returns false when no browser could open it: the flow is
+   * then dropped and its promise rejected, and the caller releases the
+   * sign-in slot.
+   */
+  private fun launchBrowser(activity: Activity, pending: PendingBrowser, prompt: String?, loginHint: String?): Boolean {
+    savePendingFlow(pending.flow)
+    return try {
+      val clientId = browserClientId ?: throw IllegalStateException("No client ID for the browser sign-in")
+      val url = BrowserSignIn.authorizationUrl(clientId, pending.flow, hostedDomain, loginHint, prompt)
+      val tabs = CustomTabsIntent.Builder().build()
+      val tabProvider = try {
+        CustomTabsClient.getPackageName(activity, emptyList<String>())
+      } catch (e: Exception) {
+        null
+      }
+      // A Custom Tab opens on top of the app, in the app's own task. A browser
+      // without Custom Tabs opens the page in its own task.
+      tabProvider?.let { tabs.intent.setPackage(it) }
+      pending.closesWithTab = tabProvider != null
+      tabs.launchUrl(activity, Uri.parse(url))
+      true
+    } catch (e: Exception) {
+      val dropped = synchronized(browserLock) {
+        (pendingBrowser === pending).also { if (it) pendingBrowser = null }
+      }
+      if (dropped) {
+        clearPendingFlow()
+        pending.promise.reject(
+          "NO_BROWSER",
+          "No browser could open the sign-in page: " + (e.localizedMessage ?: "Unknown error")
+        )
+      }
+      false
+    }
+  }
+
+  /** Called on the main thread with the address Google redirected to, once configure() has run. */
+  private fun onBrowserRedirect(redirect: String) {
+    val pending = synchronized(browserLock) { pendingBrowser }
+    if (pending == null) {
+      // The module was created again while the browser was open
+      coroutineScope.launch { completeInterruptedBrowserSignIn(redirect) }
+      return
+    }
+
+    when (val result = BrowserSignIn.readRedirect(redirect, pending.flow)) {
+      is BrowserSignIn.RedirectResult.NotOurs -> Unit
+      is BrowserSignIn.RedirectResult.Denied -> finishBrowser(pending) { it.resolve(pending.cancelledMap(this)) }
+      is BrowserSignIn.RedirectResult.Failed -> finishBrowser(pending) {
+        it.reject(pending.errorCode, "Google refused the request: " + result.message)
+      }
+      is BrowserSignIn.RedirectResult.Code -> {
+        // Only the first redirect of a flow exchanges its code
+        synchronized(browserLock) {
+          if (pending.redirected || pendingBrowser !== pending) return
+          pending.redirected = true
+        }
+        cancelBrowserCancellation()
+        val clientId = browserClientId
+        coroutineScope.launch {
+          try {
+            if (clientId == null) throw IllegalStateException("No client ID for the browser sign-in")
+            val grant = withContext(Dispatchers.IO) {
+              saveBrowserTokens(
+                tokens = BrowserTokenClient.exchangeCode(clientId, result.code, pending.flow),
+                expectedNonce = pending.flow.nonce,
+                expectedUserId = pending.flow.expectedUserId,
+                generation = pending.generation,
+                signOuts = pending.signOuts,
+                isStale = { pending.abandoned },
+                isNewGrant = true,
+                // Asked for once. A second answer without one is taken as it is.
+                needsRefreshToken = !pending.askedForConsent
+              )
+            }
+            // The result is the grant that was just saved, not a later read
+            finishBrowser(pending) {
+              it.resolve(if (pending.isSignIn) grant.signInMap() else grant.authorizationMap())
+            }
+          } catch (e: MissingRefreshTokenException) {
+            askForConsent(pending, e.email)
+          } catch (e: HostedDomainMismatchException) {
+            finishBrowser(pending) {
+              it.reject("HOSTED_DOMAIN_MISMATCH", e.message ?: "The account is not in the configured hosted domain")
+            }
+          } catch (e: Exception) {
+            Log.e(NAME, "Browser sign-in failed: " + (e.localizedMessage ?: "Unknown error"))
+            finishBrowser(pending) {
+              it.reject(pending.errorCode, "Sign in failed: " + (e.localizedMessage ?: "Unknown error"))
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Google gives a refresh token the first time an account grants access, and
+   * can leave it out later, for example after the app was installed again.
+   * Without one the session could not be renewed, so the browser is opened
+   * once more on the consent screen, which always returns one.
+   */
+  private fun askForConsent(pending: PendingBrowser, email: String?) {
+    val activity = getValidActivity()
+    if (activity == null) {
+      finishBrowser(pending) {
+        it.reject(pending.errorCode, "Google returned no refresh token, and the app left the foreground before it could ask again")
+      }
+      return
+    }
+    val old = pending.flow
+    val flow = BrowserSignIn.newFlow(old.redirectUri, old.nonce, old.scopes, old.purpose, old.expectedUserId)
+    val next = PendingBrowser(flow, pending.promise, pending.generation, pending.signOuts)
+    next.askedForConsent = true
+    synchronized(browserLock) {
+      // Settled in the meantime, by a sign-out or by a reload
+      if (pendingBrowser !== pending) return
+      pendingBrowser = next
+    }
+    if (!launchBrowser(activity, next, BrowserSignIn.PROMPT_CONSENT, email)) endSignIn()
+  }
+
+  /** Settle a browser flow once. A flow that was already settled is left alone. */
+  private fun finishBrowser(pending: PendingBrowser, settle: (Promise) -> Unit) {
+    synchronized(browserLock) {
+      if (pendingBrowser !== pending) return
+      pendingBrowser = null
+    }
+    cancelBrowserCancellation()
+    clearPendingFlow()
+    endSignIn()
+    settle(pending.promise)
+  }
+
+  private fun takePendingBrowser(): PendingBrowser? {
+    synchronized(browserLock) {
+      val pending = pendingBrowser
+      pendingBrowser = null
+      return pending
+    }
+  }
+
+  /**
+   * A sign-out or a revoke ends the browser flow that is still open: its call
+   * resolves `cancelled`, its redirect is no longer expected, and whatever is
+   * still running for it saves nothing.
+   */
+  private fun endBrowserFlowForSignOut() {
+    clearPendingFlow()
+    val pending = takePendingBrowser() ?: return
+    pending.abandoned = true
+    cancelBrowserCancellation()
+    endSignIn()
+    pending.promise.resolve(pending.cancelledMap(this))
+  }
+
+  private fun cancelBrowserCancellation() {
+    synchronized(browserLock) {
+      browserCancellation?.let { mainHandler.removeCallbacks(it) }
+      browserCancellation = null
+    }
+  }
+
+  // The user can close a Custom Tab without finishing. No redirect arrives
+  // then. The tab sits on top of the app, so the app comes back in front only
+  // when the tab is closed: with no redirect by then, the flow is cancelled.
+  //
+  // A browser without Custom Tabs shows the page in its own task, and the app
+  // can come back in front while the page is still open. Nothing tells the
+  // two cases apart there, so that flow stays open until its redirect, or
+  // until the app starts another flow or signs out.
+  override fun onHostPause() {
+    // Back behind the browser: the flow goes on
+    cancelBrowserCancellation()
+    synchronized(browserLock) { pendingBrowser }?.leftApp = true
+  }
+
+  override fun onHostResume() {
+    val pending = synchronized(browserLock) { pendingBrowser } ?: return
+    if (!pending.closesWithTab || !pending.leftApp || pending.redirected) return
+    val cancellation = Runnable {
+      if (!pending.redirected) {
+        finishBrowser(pending) { it.resolve(pending.cancelledMap(this)) }
+      }
+    }
+    synchronized(browserLock) {
+      browserCancellation?.let { mainHandler.removeCallbacks(it) }
+      browserCancellation = cancellation
+    }
+    mainHandler.postDelayed(cancellation, BROWSER_CANCEL_DELAY_MS)
+  }
+
+  override fun onHostDestroy() {
+    // Nothing to release: the pending flow is settled by invalidate()
+  }
+
+  /**
+   * Save the tokens of a browser sign-in as the session, and return what was
+   * saved. Throws, and saves nothing, when the ID token is not the one that
+   * was asked for, when the session changed since [generation] was read, when
+   * the app signed out since [signOuts] was read, or when [isStale] says that
+   * nobody waits for the result any more. Without a generation, the tokens
+   * replace whatever session there is.
+   *
+   * [isNewGrant] is true for the tokens of a sign-in or an authorization, and
+   * false for the renewed tokens of the saved session. With
+   * [needsRefreshToken], an answer without a refresh token is only accepted
+   * for an account whose refresh token is already saved.
+   */
+  private fun saveBrowserTokens(
+    tokens: BrowserTokens,
+    expectedNonce: String?,
+    expectedUserId: String?,
+    generation: Long?,
+    signOuts: Long? = null,
+    isStale: () -> Boolean = { false },
+    isNewGrant: Boolean,
+    needsRefreshToken: Boolean = false
+  ): BrowserGrant {
+    val idToken = tokens.idToken
+      ?: (if (isNewGrant) null else synchronized(credentialLock) { cachedIdToken })
+      ?: throw IllegalStateException("Google returned no ID token")
+    val claims = decodeIdTokenPayload(idToken) ?: throw IllegalStateException("The ID token could not be read")
+
+    if (expectedNonce != null && claims.optNonEmptyString("nonce") != expectedNonce) {
+      throw IllegalStateException("The ID token does not contain the nonce of this sign-in")
+    }
+    if (!SignInRequests.isAllowedByHostedDomain(hostedDomain, claims.optNonEmptyString("hd"))) {
+      throw HostedDomainMismatchException(hostedDomain ?: "")
+    }
+    val userId = claims.optNonEmptyString("sub") ?: throw IllegalStateException("The ID token names no account")
+    if (expectedUserId != null && userId != expectedUserId) {
+      throw IllegalStateException("Another account was chosen in the browser than the one that is signed in")
+    }
+    val email = claims.optNonEmptyString("email")
+    val user = mapOf(
+      "id" to userId,
+      "name" to claims.optNonEmptyString("name"),
+      "email" to (email ?: ""),
+      "photo" to claims.optNonEmptyString("picture"),
+      "familyName" to claims.optNonEmptyString("family_name"),
+      "givenName" to claims.optNonEmptyString("given_name")
+    )
+
+    synchronized(credentialLock) {
+      // A sign-out or another sign-in since this request started wins
+      if (isStale()) throw SessionChangedException()
+      if (generation != null && sessionGeneration != generation) throw SessionChangedException()
+      if (signOuts != null && signOutCount != signOuts) throw SessionChangedException()
+
+      // What Google left out of the answer is kept only for the same grant:
+      // the same account, signed in through the browser
+      if (cachedUserInfo == null) loadCredentialsSecurely()
+      val sameGrant = isBrowserSession() && cachedUserInfo?.getString("id") == userId
+      val savedRefreshToken = securePrefs.getString(PREF_REFRESH_TOKEN, null).takeIf { sameGrant }
+      if (needsRefreshToken && tokens.refreshToken == null && savedRefreshToken == null) {
+        throw MissingRefreshTokenException(email)
+      }
+      val grantedScopes = tokens.scope ?: securePrefs.getString(PREF_GRANTED_SCOPES, null).takeIf { sameGrant }
+
+      cachedIdToken = idToken
+      parseTokenExpiration(idToken)
+      cachedAccessToken = tokens.accessToken ?: cachedAccessToken.takeIf { sameGrant }
+      cachedUserInfo = Arguments.createMap().apply { USER_FIELDS.forEach { putString(it, user[it]) } }
+      saveCredentialsSecurely(cachedIdToken, cachedAccessToken, cachedUserInfo, tokenExpiresAt)
+      securePrefs.edit().apply {
+        putString(PREF_SESSION_SOURCE, SESSION_SOURCE_BROWSER)
+        if (tokens.refreshToken != null) {
+          putString(PREF_REFRESH_TOKEN, tokens.refreshToken)
+        } else if (!sameGrant) {
+          remove(PREF_REFRESH_TOKEN)
+        }
+        if (grantedScopes != null) putString(PREF_GRANTED_SCOPES, grantedScopes) else remove(PREF_GRANTED_SCOPES)
+        if (tokens.accessToken != null) {
+          putLong(PREF_ACCESS_EXPIRES_AT, System.currentTimeMillis() + tokens.expiresInSeconds * 1000)
+        } else if (!sameGrant) {
+          remove(PREF_ACCESS_EXPIRES_AT)
+        }
+        apply()
+      }
+      // Requests that started for the session before this one are now stale
+      if (isNewGrant) sessionGeneration++
+
+      return BrowserGrant(idToken, cachedAccessToken, user, grantedScopes, tokenExpiresAt)
+    }
+  }
+
+  /** The saved browser session, read in one go. Null when there is none. */
+  private fun savedBrowserGrant(): BrowserGrant? = synchronized(credentialLock) {
+    if (!isBrowserSession()) return null
+    if (cachedIdToken == null) loadCredentialsSecurely()
+    val idToken = cachedIdToken ?: return null
+    val saved = cachedUserInfo ?: return null
+    BrowserGrant(
+      idToken,
+      cachedAccessToken,
+      USER_FIELDS.associateWith { saved.getString(it) },
+      securePrefs.getString(PREF_GRANTED_SCOPES, null),
+      tokenExpiresAt
+    )
+  }
+
+  /**
+   * Get new tokens for the saved browser session. Returns the renewed
+   * session, or null when there is no session or Google no longer accepts it.
+   * Blocks.
+   */
+  private fun restoreBrowserSession(): BrowserGrant? {
+    val clientId = browserClientId ?: return null
+    val generation: Long
+    val refreshToken: String
+    val userId: String?
+    synchronized(credentialLock) {
+      if (!isBrowserSession()) return null
+      if (cachedUserInfo == null) loadCredentialsSecurely()
+      generation = sessionGeneration
+      refreshToken = securePrefs.getString(PREF_REFRESH_TOKEN, null) ?: return null
+      userId = cachedUserInfo?.getString("id")
+    }
+
+    return try {
+      saveBrowserTokens(
+        tokens = BrowserTokenClient.refresh(clientId, refreshToken),
+        expectedNonce = null,
+        expectedUserId = userId,
+        generation = generation,
+        isNewGrant = false
+      )
+    } catch (e: OAuthException) {
+      // Any other answer, such as a server error, says nothing about the session
+      if (e.error != "invalid_grant") throw e
+      // The user removed the app's access, or the token expired. A session
+      // that was saved since is another one, and stays.
+      synchronized(credentialLock) {
+        if (sessionGeneration != generation) return null
+        Log.d(NAME, "The saved browser session is no longer valid")
+        (clearCredentialsSecurely(askedByApp = false) as? Exception)?.let { throw it }
+      }
+      null
+    }
+  }
+
+  /** Whether the tokens of the browser session have expired, or are about to. */
+  private fun browserTokensNeedRenewal(): Boolean {
+    return try {
+      val soon = System.currentTimeMillis() + 60_000
+      securePrefs.getLong(PREF_ACCESS_EXPIRES_AT, 0) < soon || securePrefs.getLong(PREF_TOKEN_EXPIRES_AT, 0) < soon
+    } catch (e: Exception) {
+      true
+    }
+  }
+
+  private fun signedInUserId(): String? = synchronized(credentialLock) {
+    if (cachedUserInfo == null) loadCredentialsSecurely()
+    cachedUserInfo?.getString("id")
+  }
+
+  /** The access token of the saved session, read from storage when the app just started. */
+  private fun savedAccessToken(): String? = synchronized(credentialLock) {
+    if (cachedIdToken == null) loadCredentialsSecurely()
+    cachedAccessToken
+  }
+
+  /** A Credential Manager sign-in replaces a session that came from the browser. */
+  private fun forgetBrowserSessionDetails() {
+    try {
+      securePrefs.edit()
+        .remove(PREF_SESSION_SOURCE)
+        .remove(PREF_REFRESH_TOKEN)
+        .remove(PREF_GRANTED_SCOPES)
+        .remove(PREF_ACCESS_EXPIRES_AT)
+        .apply()
+    } catch (e: Exception) {
+      Log.w(NAME, "Failed to update the saved session: " + (e.localizedMessage ?: "Unknown error"))
+    }
+  }
+
+  private fun browserRefreshTokens(promise: Promise) {
+    coroutineScope.launch {
+      try {
+        val restored = withContext(Dispatchers.IO) { restoreBrowserSession() }
+        if (restored == null) {
+          promise.reject("SIGN_IN_REQUIRED", "No valid session is saved. Sign in again.")
+          return@launch
+        }
+        promise.resolve(restored.tokensMap())
+      } catch (e: Exception) {
+        Log.e(NAME, "Failed to refresh tokens: " + (e.localizedMessage ?: "Unknown error"))
+        promise.reject("REFRESH_ERROR", "Failed to refresh tokens: " + (e.localizedMessage ?: "Unknown error"))
+      }
+    }
+  }
+
+  private fun browserRequestAuthorization(scopes: List<String>, offlineAccess: Boolean, promise: Promise) {
+    if (offlineAccess) {
+      promise.reject(
+        "INVALID_CONFIG",
+        "offlineAccess is not available when signing in through the browser: the app uses the authorization code itself."
+      )
+      return
+    }
+    // An authorization saves a session, so it never runs together with a revoke
+    if (!tryBeginSignIn()) {
+      promise.reject("IN_PROGRESS", "Access is being revoked. Ask again once revokeAccess() has settled")
+      return
+    }
+
+    coroutineScope.launch {
+      var waitingForBrowser = false
+      try {
+        // Nothing to ask for: return an access token without opening the
+        // browser. The scopes and the token come from one read of the session.
+        var grant = savedBrowserGrant()
+        if (grant != null && BrowserSignIn.coversScopes(grant.grantedScopes, scopes)) {
+          if (grant.accessToken == null || browserTokensNeedRenewal()) {
+            grant = withContext(Dispatchers.IO) { restoreBrowserSession() }
+          }
+          if (grant?.accessToken != null && BrowserSignIn.coversScopes(grant.grantedScopes, scopes)) {
+            promise.resolve(grant.authorizationMap())
+            return@launch
+          }
+        }
+
+        val activity = getValidActivity()
+        if (activity == null) {
+          promise.reject("NO_ACTIVITY", "No valid activity available. Please ensure the app is in the foreground.")
+          return@launch
+        }
+        waitingForBrowser = openBrowser(
+          activity = activity,
+          promise = promise,
+          purpose = BrowserSignIn.Purpose.AUTHORIZATION,
+          // The authorization is for the account that is signed in now
+          expectedUserId = signedInUserId(),
+          // The sign-in scopes keep the session's ID token and profile
+          scopes = BrowserSignIn.SIGN_IN_SCOPES + scopes,
+          nonce = null,
+          prompt = null,
+          loginHint = signedInEmail()
+        )
+      } catch (e: Exception) {
+        Log.e(NAME, "Authorization failed: " + (e.localizedMessage ?: "Unknown error"))
+        promise.reject("AUTHORIZATION_ERROR", "Authorization failed: " + (e.localizedMessage ?: "Unknown error"))
+      } finally {
+        if (!waitingForBrowser) endSignIn()
+      }
+    }
+  }
+
+  private fun browserRevokeAccess(promise: Promise) {
+    if (!tryBeginRevoke()) {
+      promise.reject("IN_PROGRESS", "Another sign-in or revoke request is already in progress")
+      return
+    }
+
+    coroutineScope.launch {
+      try {
+        val token = securePrefs.getString(PREF_REFRESH_TOKEN, null) ?: savedAccessToken()
+        if (token == null) {
+          promise.reject("NOT_SIGNED_IN", "Sign in before revoking access")
+          return@launch
+        }
+        withContext(Dispatchers.IO) { BrowserTokenClient.revoke(token) }
+        clearLocalSession()
+        promise.resolve(null)
+      } catch (e: Exception) {
+        Log.e(NAME, "Failed to revoke access: " + (e.localizedMessage ?: "Unknown error"))
+        promise.reject("REVOKE_ACCESS_ERROR", "Failed to revoke access: " + (e.localizedMessage ?: "Unknown error"))
+      } finally {
+        endRevoke()
+      }
+    }
+  }
+
+  // The flow is saved while the browser is open, because Android can stop the
+  // app's process in the meantime. The redirect is then handled without a
+  // promise: the session is saved, and the next silent sign-in finds it.
+  private fun savePendingFlow(flow: BrowserSignIn.PendingFlow) {
+    try {
+      val json = JSONObject().apply {
+        put("state", flow.state)
+        put("codeVerifier", flow.codeVerifier)
+        put("redirectUri", flow.redirectUri)
+        put("nonce", flow.nonce ?: JSONObject.NULL)
+        put("scopes", flow.scopes.joinToString(" "))
+        put("purpose", flow.purpose.name)
+        put("expectedUserId", flow.expectedUserId ?: JSONObject.NULL)
+      }
+      securePrefs.edit().putString(PREF_PENDING_BROWSER_FLOW, json.toString()).apply()
+    } catch (e: Exception) {
+      Log.w(NAME, "Failed to save the browser sign-in in progress: " + (e.localizedMessage ?: "Unknown error"))
+    }
+    // The redirect activity only lets the redirect of this flow in
+    BrowserRedirect.expect(reactApplicationContext, flow)
+  }
+
+  private fun loadPendingFlow(): BrowserSignIn.PendingFlow? {
+    return try {
+      val json = JSONObject(securePrefs.getString(PREF_PENDING_BROWSER_FLOW, null) ?: return null)
+      BrowserSignIn.PendingFlow(
+        state = json.getString("state"),
+        codeVerifier = json.getString("codeVerifier"),
+        redirectUri = json.getString("redirectUri"),
+        nonce = json.optNonEmptyString("nonce"),
+        scopes = json.optString("scopes", "").split(' ').filter { it.isNotBlank() },
+        purpose = BrowserSignIn.Purpose.valueOf(json.getString("purpose")),
+        expectedUserId = json.optNonEmptyString("expectedUserId")
+      )
+    } catch (e: Exception) {
+      null
+    }
+  }
+
+  private fun clearPendingFlow() {
+    BrowserRedirect.forget(reactApplicationContext)
+    try {
+      securePrefs.edit().remove(PREF_PENDING_BROWSER_FLOW).apply()
+    } catch (e: Exception) {
+      Log.w(NAME, "Failed to clear the browser sign-in in progress: " + (e.localizedMessage ?: "Unknown error"))
+    }
+  }
+
+  /**
+   * Finish a browser flow whose redirect arrived after the app's process was
+   * restarted. Nobody waits for the result: the session is saved, or not.
+   */
+  private suspend fun completeInterruptedBrowserSignIn(redirect: String) {
+    try {
+      val flow = loadPendingFlow() ?: return
+      val clientId = browserClientId ?: return
+      val result = BrowserSignIn.readRedirect(redirect, flow)
+      if (result is BrowserSignIn.RedirectResult.NotOurs) return
+      // From here the flow is claimed: a sign-out that comes later voids it
+      val signOuts = currentSignOutCount()
+      val generation = generationFor(flow.purpose)
+      clearPendingFlow()
+      if (result !is BrowserSignIn.RedirectResult.Code) return
+      // An authorization was for one account. Without that account, it is void.
+      if (flow.purpose == BrowserSignIn.Purpose.AUTHORIZATION && flow.expectedUserId != signedInUserId()) return
+
+      withContext(Dispatchers.IO) {
+        saveBrowserTokens(
+          tokens = BrowserTokenClient.exchangeCode(clientId, result.code, flow),
+          expectedNonce = flow.nonce,
+          expectedUserId = flow.expectedUserId,
+          generation = generation,
+          signOuts = signOuts,
+          isNewGrant = true
+        )
+      }
+      Log.d(NAME, "Finished a browser sign-in that the app was restarted during")
+    } catch (e: Exception) {
+      Log.w(NAME, "Could not finish the interrupted browser sign-in: " + (e.localizedMessage ?: "Unknown error"))
+    }
+  }
+
   // MARK: - Sign-out
 
   override fun signOut(promise: Promise) {
@@ -561,6 +1423,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       return
     }
     val savedSessionError = result as? Exception
+    endBrowserFlowForSignOut()
 
     // Clear credential state from Credential Manager, so the next sign-in
     // does not pick the same account automatically.
@@ -581,6 +1444,11 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   // MARK: - Revoke access
 
   override fun revokeAccess(promise: Promise) {
+    if (isBrowserSession()) {
+      browserRevokeAccess(promise)
+      return
+    }
+
     val email = signedInEmail()
     if (email == null) {
       promise.reject("NOT_SIGNED_IN", "Sign in before revoking access")
@@ -668,6 +1536,25 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       return
     }
 
+    if (isBrowserSession() || usesBrowserSignIn()) {
+      // Google Play services cache nothing here. The token is dropped, and the
+      // next request for tokens gets a new one.
+      try {
+        // Under the lock that saves tokens, so that a token renewed in the
+        // meantime is not the one removed
+        synchronized(credentialLock) {
+          if (cachedAccessToken == token) cachedAccessToken = null
+          if (securePrefs.getString(PREF_ACCESS_TOKEN, null) == token) {
+            securePrefs.edit().remove(PREF_ACCESS_TOKEN).putLong(PREF_ACCESS_EXPIRES_AT, 0).apply()
+          }
+        }
+        promise.resolve(null)
+      } catch (e: Exception) {
+        promise.reject("TOKEN_ERROR", "Failed to clear the cached access token: " + (e.localizedMessage ?: "Unknown error"))
+      }
+      return
+    }
+
     try {
       Identity.getAuthorizationClient(reactApplicationContext)
         .clearToken(ClearTokenRequest.builder().setToken(token).build())
@@ -686,6 +1573,12 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   override fun getTokens(promise: Promise) {
     if (!isConfigured) {
       promise.reject("NOT_CONFIGURED", "GoogleAuth must be configured before getting tokens")
+      return
+    }
+
+    // The tokens of a browser session last about an hour, and are renewed here
+    if (isBrowserSession() && browserTokensNeedRenewal()) {
+      browserRefreshTokens(promise)
       return
     }
 
@@ -717,6 +1610,11 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         promise.resolve(response)
         return
       }
+    }
+
+    if (usesBrowserSignIn()) {
+      promise.reject("SIGN_IN_REQUIRED", "No session is saved. Sign in first.")
+      return
     }
 
     // No cached tokens, try silent sign-in
@@ -764,6 +1662,11 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   override fun refreshTokens(promise: Promise) {
     if (!isConfigured) {
       promise.reject("NOT_CONFIGURED", "GoogleAuth must be configured before refreshing tokens")
+      return
+    }
+
+    if (isBrowserSession() || usesBrowserSignIn()) {
+      browserRefreshTokens(promise)
       return
     }
 
@@ -1319,6 +2222,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
             
             // Save to secure storage
             saveCredentialsSecurely(cachedIdToken, cachedAccessToken, cachedUserInfo, tokenExpiresAt)
+            forgetBrowserSessionDetails()
+            sessionGeneration++
           }
           
           val responseUser = buildUserMap(googleIdTokenCredential)
@@ -1491,7 +2396,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
    * removal happen under the same lock that a sign-in takes to save its
    * session, so a session saved in between cannot be removed by mistake.
    */
-  private fun clearCredentialsSecurely(onlyForEmail: String? = null): Any? {
+  private fun clearCredentialsSecurely(onlyForEmail: String? = null, askedByApp: Boolean = true): Any? {
     synchronized(credentialLock) {
       if (onlyForEmail != null) {
         if (cachedUserInfo == null) {
@@ -1507,6 +2412,11 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       cachedAccessToken = null
       cachedUserInfo = null
       tokenExpiresAt = null
+      sessionGeneration++
+      // A sign-out or a revoke also ends a browser flow that is still open
+      // (see endBrowserFlowForSignOut). Dropping a session Google no longer
+      // accepts does not.
+      if (askedByApp) signOutCount++
 
       return try {
         val removed = securePrefs.edit().apply {
@@ -1515,6 +2425,10 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           remove(PREF_USER_INFO)
           remove(PREF_TOKEN_EXPIRES_AT)
           remove(PREF_IS_SIGNED_IN)
+          remove(PREF_SESSION_SOURCE)
+          remove(PREF_REFRESH_TOKEN)
+          remove(PREF_GRANTED_SCOPES)
+          remove(PREF_ACCESS_EXPIRES_AT)
         }.commit()
         if (removed) {
           Log.d("GoogleAuth", "Credentials cleared from secure storage")
@@ -1540,6 +2454,18 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     private const val PREF_USER_INFO = "user_info"
     private const val PREF_TOKEN_EXPIRES_AT = "token_expires_at"
     private const val PREF_IS_SIGNED_IN = "is_signed_in"
+    // Set on a session that was signed in through the browser
+    private const val PREF_SESSION_SOURCE = "session_source"
+    private const val PREF_REFRESH_TOKEN = "refresh_token"
+    private const val PREF_GRANTED_SCOPES = "granted_scopes"
+    private const val PREF_ACCESS_EXPIRES_AT = "access_expires_at"
+    private const val PREF_PENDING_BROWSER_FLOW = "pending_browser_flow"
+    private const val SESSION_SOURCE_BROWSER = "browser"
+    private const val BROWSER_MODE_FALLBACK = "fallback"
+    private const val BROWSER_MODE_ALWAYS = "always"
+    // How long to wait for the redirect after the app is back in front,
+    // before the sign-in counts as cancelled
+    private const val BROWSER_CANCEL_DELAY_MS = 800L
     private const val REQUEST_CODE_AUTHORIZE = 53741
     private const val GOOGLE_ACCOUNT_TYPE = "com.google"
     private const val DEVELOPER_SETUP_MESSAGE =
@@ -1547,6 +2473,14 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     private val REVOKE_SCOPES = listOf("openid", "email", "profile")
     private val USER_FIELDS = listOf("id", "name", "email", "photo", "familyName", "givenName")
   }
+
+  /** Google returned no refresh token, and none is saved for the account. */
+  private class MissingRefreshTokenException(val email: String?) :
+    Exception("Google returned no refresh token")
+
+  /** The session was signed out or replaced while a request for it was running. */
+  private class SessionChangedException :
+    Exception("The session changed while the request was running")
 
   /** Silent sign-in found no account that has already authorized this app. */
   private class NoSavedCredentialException : Exception("No saved credential found")
