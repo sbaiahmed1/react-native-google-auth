@@ -57,6 +57,22 @@ A React Native CLI project needs a few settings in its iOS and Android projects.
 
    If your app has a scene delegate, do the same in `scene(_:openURLContexts:)`.
 
+### Swift Package Manager
+
+The library also ships a `Package.swift` for apps that build their iOS dependencies with Swift Package Manager instead of CocoaPods. This needs a React Native version with the `react-native spm` commands; the library is tested with React Native 0.88.
+
+1. Convert the app, or update it after you install the library:
+
+   ```bash
+   npx react-native spm add
+   ```
+
+   Google Sign-In comes from the [GoogleSignIn-iOS](https://github.com/google/GoogleSignIn-iOS) package, versions 9 and 10. Skip the Podfile step and `pod install` above; the `Info.plist` and `AppDelegate.swift` steps stay the same.
+
+1. Build the app from `ios/YourApp.xcodeproj`.
+
+Don't add Google Sign-In to the app twice. If another library or the app itself gets Google Sign-In from CocoaPods, the app ends up with two copies.
+
 ## Android
 
 Add your web client ID to `android/app/src/main/res/values/strings.xml`:
