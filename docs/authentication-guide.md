@@ -106,7 +106,6 @@ const configureWithScopes = async () => {
       'https://www.googleapis.com/auth/drive.readonly', // Google Drive access
       'https://www.googleapis.com/auth/calendar.readonly' // Calendar access
     ],
-    offlineAccess: true, // Request refresh tokens
     hostedDomain: 'yourcompany.com' // Restrict to specific domain
   });
 };
@@ -570,8 +569,7 @@ const getProductionConfig = () => {
     iosClientId: process.env.GOOGLE_IOS_CLIENT_ID,
     androidClientId: process.env.GOOGLE_ANDROID_CLIENT_ID,
     webClientId: process.env.GOOGLE_WEB_CLIENT_ID,
-    scopes: ['email', 'profile'],
-    offlineAccess: true
+    scopes: ['email', 'profile']
   };
 
   // Validate configuration
