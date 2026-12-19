@@ -77,6 +77,18 @@ describe('GoogleAuthButton', () => {
     expect(button.props.accessibilityLabel).toBe('Continue with Google');
   });
 
+  it('cuts a long label inside a button with a fixed width', () => {
+    const { root, style } = render({
+      label: 'Se connecter avec un compte Google professionnel',
+      style: { width: 160 },
+    });
+    const text = root.findByType(Text);
+
+    expect(style().width).toBe(160);
+    expect(text.props.numberOfLines).toBe(1);
+    expect(StyleSheet.flatten(text.props.style).flexShrink).toBe(1);
+  });
+
   it('calls onPress', () => {
     const onPress = jest.fn();
     const { button } = render({ onPress });
