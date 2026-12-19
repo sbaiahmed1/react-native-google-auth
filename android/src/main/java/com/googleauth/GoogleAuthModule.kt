@@ -500,8 +500,14 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
    * when the saved copy could not be removed, since it would come back on the
    * next launch.
    */
-  private suspend fun clearLocalSession() {
-    val savedSessionError = withContext(Dispatchers.IO) { clearCredentialsSecurely() }
+  private suspend fun clearLocalSession(onlyForEmail: String? = null) {
+    val result = withContext(Dispatchers.IO) { clearCredentialsSecurely(onlyForEmail) }
+    if (result === SessionKept) {
+      // Another account signed in meanwhile: its session and its Credential
+      // Manager state stay.
+      return
+    }
+    val savedSessionError = result as? Exception
 
     // Clear credential state from Credential Manager, so the next sign-in
     // does not pick the same account automatically.
@@ -542,10 +548,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           coroutineScope.launch {
             try {
               // Another account may have signed in while Google was revoking
-              // this one: its session must stay.
-              if (signedInEmail().let { it == null || it.equals(email, ignoreCase = true) }) {
-                clearLocalSession()
-              }
+              // this one: only the revoked account's session is removed.
+              clearLocalSession(onlyForEmail = email)
               promise.resolve(null)
             } catch (e: Exception) {
               promise.reject(
@@ -1346,9 +1350,24 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
    * Drop the session from memory and from secure storage. Memory is cleared
    * first and unconditionally. Returns the error when the saved copy could not
    * be removed, null otherwise.
+   *
+   * With [onlyForEmail], the session is only dropped when it belongs to that
+   * account, and [SessionKept] is returned otherwise. The check and the
+   * removal happen under the same lock that a sign-in takes to save its
+   * session, so a session saved in between cannot be removed by mistake.
    */
-  private fun clearCredentialsSecurely(): Exception? {
+  private fun clearCredentialsSecurely(onlyForEmail: String? = null): Any? {
     synchronized(credentialLock) {
+      if (onlyForEmail != null) {
+        if (cachedUserInfo == null) {
+          loadCredentialsSecurely()
+        }
+        val currentEmail = cachedUserInfo?.getString("email")?.takeIf { it.isNotBlank() }
+        if (currentEmail != null && !currentEmail.equals(onlyForEmail, ignoreCase = true)) {
+          return SessionKept
+        }
+      }
+
       cachedIdToken = null
       cachedAccessToken = null
       cachedUserInfo = null
@@ -1375,7 +1394,10 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       }
     }
   }
-  
+
+  /** Result of clearCredentialsSecurely when the session belongs to another account. */
+  private object SessionKept
+
   companion object {
     const val NAME = "GoogleAuth"
     private const val PREF_ID_TOKEN = "id_token"
