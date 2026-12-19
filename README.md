@@ -291,6 +291,7 @@ if (result.type === 'success') {
 - The result has `type: 'cancelled'` when the user closes the consent screen.
 - On iOS, the user must be signed in first, and the call rejects with `NOT_SIGNED_IN` otherwise. On Android, it also works without a sign-in.
 - Pass `offlineAccess: true` to also get a `serverAuthCode`, which your backend exchanges for a refresh token. It needs a web client ID.
+- On iOS, Google returns a `serverAuthCode` only when it shows the consent screen. When the user already granted every scope, `serverAuthCode` is `null`, also with `offlineAccess: true`.
 - If a Google API rejects an access token on Android, call `clearCachedAccessToken(accessToken)` and request the authorization again. Android keeps access tokens in a cache on the device.
 
 ### Sign out and revoke access
@@ -354,7 +355,15 @@ try {
 
 The [error codes](#error-codes) table lists the codes and what to do about each.
 
-Sign-in, authorization and revoke run one at a time. A call made while another one is running rejects with `IN_PROGRESS`.
+Some calls reject with `IN_PROGRESS` when another call is still running:
+
+| Call | On Android | On iOS |
+| --- | --- | --- |
+| A sign-in method | Rejects while a revoke is running. Two sign-in calls can run at the same time. | Rejects while another sign-in, a consent screen or a revoke is running. |
+| `requestAuthorization()` | Rejects while another authorization is running. | Rejects while a revoke is running. When it has to show the consent screen, it also rejects while a sign-in or another consent screen is running. |
+| `revokeAccess()` | Rejects while a sign-in or another revoke is running. | Rejects while a sign-in, a consent screen or another revoke is running. |
+
+Android doesn't reject a second sign-in call, so disable your sign-in button while a sign-in is running.
 
 ## Test your code
 
@@ -452,7 +461,7 @@ The sign-in methods take one option:
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `scopes` | `string[]` | Lists the scopes to ask for. It must not be empty. |
-| `offlineAccess` | `boolean` | Returns a `serverAuthCode` as well. It needs a web client ID. |
+| `offlineAccess` | `boolean` | Returns a `serverAuthCode` as well. It needs a web client ID. On iOS, the code is `null` when the user already granted every scope. |
 | `forceConsent` | `boolean` | Asks for consent again on Android, so that Google issues a new refresh token. It applies with `offlineAccess`. |
 
 ### Configuration options
@@ -506,7 +515,7 @@ The button also takes the props of `Pressable`, such as `onPress` and `disabled`
 | `NOT_CONFIGURED` | Means that a method was called before `configure()`. |
 | `INVALID_CONFIG` | Means that `configure()` didn't find a client ID, or that an option isn't valid. |
 | `DEVELOPER_ERROR` | Means that the OAuth setup is wrong on Android. See [Troubleshooting](#troubleshooting). |
-| `IN_PROGRESS` | Means that another sign-in, authorization or revoke is still running. |
+| `IN_PROGRESS` | Means that a call that can't run at the same time is still running. See [Handle errors](#handle-errors) for the rules on each platform. |
 | `NOT_SIGNED_IN` | Means that the method needs a signed-in user. |
 | `SIGN_IN_REQUIRED` | Means that the tokens couldn't be renewed on Android, so the user has to sign in again. |
 | `HOSTED_DOMAIN_MISMATCH` | Means that the account is outside the configured `hostedDomain`. |
