@@ -171,8 +171,11 @@ export const GoogleAuth = {
    * `presentSignIn()`.
    */
   signIn: (options?: SignInOptions): Promise<OneTapResponse> => {
-    return withSignInOptions(options, (nativeOptions) =>
-      NativeGoogleAuth.signIn(nativeOptions)
+    return withSignInOptions(
+      options,
+      (nativeOptions) =>
+        // The native module resolves `data: null`; see NativeOneTapResponse.
+        NativeGoogleAuth.signIn(nativeOptions) as Promise<OneTapResponse>
     );
   },
 
@@ -185,8 +188,13 @@ export const GoogleAuth = {
    * and dismissing it resolves `cancelled`. iOS never shows UI.
    */
   signInSilently: (options?: SignInOptions): Promise<OneTapResponse> => {
-    return withSignInOptions(options, (nativeOptions) =>
-      NativeGoogleAuth.signInSilently(nativeOptions)
+    return withSignInOptions(
+      options,
+      (nativeOptions) =>
+        // The native module resolves `data: null`; see NativeOneTapResponse.
+        NativeGoogleAuth.signInSilently(
+          nativeOptions
+        ) as Promise<OneTapResponse>
     );
   },
 
@@ -201,8 +209,11 @@ export const GoogleAuth = {
    * screen, like `presentSignIn()`.
    */
   createAccount: (options?: SignInOptions): Promise<OneTapResponse> => {
-    return withSignInOptions(options, (nativeOptions) =>
-      NativeGoogleAuth.createAccount(nativeOptions)
+    return withSignInOptions(
+      options,
+      (nativeOptions) =>
+        // The native module resolves `data: null`; see NativeOneTapResponse.
+        NativeGoogleAuth.createAccount(nativeOptions) as Promise<OneTapResponse>
     );
   },
 
@@ -212,8 +223,13 @@ export const GoogleAuth = {
    * account to the device.
    */
   presentSignIn: (options?: SignInOptions): Promise<ExplicitSignInResponse> => {
-    return withSignInOptions(options, (nativeOptions) =>
-      NativeGoogleAuth.presentSignIn(nativeOptions)
+    return withSignInOptions(
+      options,
+      (nativeOptions) =>
+        // The native module resolves `data: null`; see NativeOneTapResponse.
+        NativeGoogleAuth.presentSignIn(
+          nativeOptions
+        ) as Promise<ExplicitSignInResponse>
     );
   },
 
@@ -255,7 +271,7 @@ export const GoogleAuth = {
       scopes,
       offlineAccess: params.offlineAccess === true,
       forceConsent: params.forceConsent === true,
-    });
+    }) as Promise<AuthorizationResult>;
   },
 
   /**
