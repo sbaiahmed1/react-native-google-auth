@@ -542,6 +542,38 @@ if (isSuccessResponse(response)) {
 }
 ```
 
+### Sign in with Google Button
+
+`GoogleAuthButton` draws a button that follows [Google's branding guidelines](https://developers.google.com/identity/branding-guidelines). It only draws the button, so call a sign-in method in `onPress`.
+
+```tsx
+import { GoogleAuth, GoogleAuthButton } from 'react-native-google-auth';
+
+<GoogleAuthButton onPress={() => GoogleAuth.signIn()} />
+
+<GoogleAuthButton
+  theme="dark"
+  shape="pill"
+  label="Continue with Google"
+  onPress={() => GoogleAuth.signIn()}
+/>
+```
+
+| Prop | Values | Default |
+|---|---|---|
+| `theme` | `'light'`, `'dark'`, `'neutral'` | `'light'` |
+| `shape` | `'rectangular'`, `'pill'` | `'rectangular'` |
+| `variant` | `'standard'` (logo and label), `'icon'` (logo only) | `'standard'` |
+| `label` | The button text and accessibility label | `'Sign in with Google'` |
+| `style` | Style of the container, for example a margin or `alignSelf` | |
+| `textStyle` | Style of the label, for example a `fontFamily` | |
+
+It also takes the props of `Pressable`, such as `onPress` and `disabled`.
+
+- Translate `label` to the language of your app. Google's guidelines allow "Sign in with Google", "Sign up with Google" and "Continue with Google".
+- The guidelines ask for the Google Sans Medium font, which the library does not bundle. The label uses the system font at weight 500. If your app ships Google Sans, pass it in `textStyle`.
+- The button sizes to its content. Pass a `style` to place it or to give it a width.
+
 ### Sign Out
 
 ```typescript

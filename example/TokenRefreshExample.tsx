@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import {
   GoogleAuth,
+  GoogleAuthButton,
   GoogleAuthScopes,
   type User,
   type GetTokensResponse,
@@ -345,15 +346,33 @@ const TokenRefreshExample: React.FC = () => {
             </View>
           ) : (
             <View style={styles.buttonContainer}>
-              <TouchableOpacity
-                style={[styles.button, loading && styles.buttonDisabled]}
+              <GoogleAuthButton
                 onPress={handleSignIn}
                 disabled={loading}
-              >
-                <Text style={styles.buttonText}>
-                  {loading ? 'Signing In...' : 'Sign In with Google'}
-                </Text>
-              </TouchableOpacity>
+                style={styles.googleButton}
+              />
+              <View style={styles.buttonRow}>
+                <GoogleAuthButton
+                  theme="dark"
+                  shape="pill"
+                  label="Continue with Google"
+                  onPress={handleSignIn}
+                  disabled={loading}
+                />
+              </View>
+              <View style={styles.buttonRow}>
+                <GoogleAuthButton
+                  theme="neutral"
+                  onPress={handleSignIn}
+                  disabled={loading}
+                />
+                <GoogleAuthButton
+                  variant="icon"
+                  shape="pill"
+                  onPress={handleSignIn}
+                  disabled={loading}
+                />
+              </View>
               {Platform.OS === 'android' && (
                 <TouchableOpacity
                   style={[
@@ -412,6 +431,14 @@ const styles = StyleSheet.create({
   },
   buttonContainer: {
     width: '100%',
+    alignItems: 'center',
+    gap: 10,
+  },
+  googleButton: {
+    alignSelf: 'center',
+  },
+  buttonRow: {
+    flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
