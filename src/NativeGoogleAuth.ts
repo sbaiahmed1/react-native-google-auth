@@ -80,9 +80,9 @@ export interface ConfigureParams {
 
   /**
    * G Suite hosted domain for domain-restricted sign-in
-   * Only users from this domain will be allowed to sign in. On Android, an
-   * account of another domain picked in the bottom sheet rejects with
-   * `HOSTED_DOMAIN_MISMATCH`.
+   * Only users from this domain will be allowed to sign in. An account of
+   * another domain rejects with `HOSTED_DOMAIN_MISMATCH`: one picked in the
+   * Android bottom sheet, or one restored from an earlier sign-in.
    */
   hostedDomain?: string;
 

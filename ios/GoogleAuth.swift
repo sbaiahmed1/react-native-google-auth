@@ -12,14 +12,18 @@ class GoogleAuth: NSObject {
     private var forceAccountPicker: Bool = false
     private var signInMode: String = "auto" // 'silent', 'interactive' or 'auto'
 
-    // GoogleSignIn keeps a single interactive flow: a second one replaces the
-    // first one's completion handler, whose promise would then never settle.
-    // Only read and written on the main queue.
-    private var isInteractiveFlowActive = false
+    // GoogleSignIn keeps one set of options and one completion handler for
+    // restoring, interactive sign-in and adding scopes: a second call replaces
+    // the first one's handler, whose promise would then never settle. A revoke
+    // signs out whoever is current when Google answers. So these operations
+    // run one at a time. Only read and written on the main queue.
+    private enum SessionOperation {
+        case signIn, authorization, revoke
+    }
+    private var activeOperation: SessionOperation?
 
-    // A revoke signs out whoever is current when Google answers, so no sign-in
-    // may start while one is pending. Only read and written on the main queue.
-    private var isRevokingAccess = false
+    // The hosted domain passed to configure(), checked on every sign-in result
+    private var configuredHostedDomain: String?
     private var profileImageSize: UInt = GoogleAuth.defaultProfileImageSize
 
     private static let defaultProfileImageSize: UInt = 120
@@ -79,6 +83,7 @@ class GoogleAuth: NSObject {
             }
 
             signInMode = requestedMode
+            configuredHostedDomain = (hostedDomain?.isEmpty == false) ? hostedDomain : nil
 
             // Store forceAccountPicker preference
             forceAccountPicker = (params["forceAccountPicker"] as? Bool) ?? false
@@ -110,42 +115,35 @@ class GoogleAuth: NSObject {
         }
 
         DispatchQueue.main.async {
-            guard !self.isRevokingAccess else {
-                reject("IN_PROGRESS", "Access is being revoked. Sign in again once revokeAccess() has settled", nil)
-                return
-            }
+            guard let promise = self.reserve(.signIn, resolve: resolve, reject: reject) else { return }
 
             guard let presentingViewController = self.getPresentingViewController() else {
-                reject("NO_VIEW_CONTROLLER", "No presenting view controller found", nil)
+                promise.reject("NO_VIEW_CONTROLLER", "No presenting view controller found", nil)
                 return
             }
 
             // Silent mode: only restore a previous sign-in, never show UI
             if self.signInMode == "silent" {
-                self.restoreSignIn(resolve: resolve, reject: reject)
+                self.restoreSignIn(resolve: promise.resolve, reject: promise.reject)
                 return
             }
 
             // Interactive mode or forceAccountPicker: skip the restore and show the account picker
             if self.forceAccountPicker || self.signInMode == "interactive" {
                 print("GoogleAuth: skipping silent sign-in, showing the account picker")
-                self.performInteractiveSignIn(presentingViewController: presentingViewController, resolve: resolve, reject: reject)
+                self.performInteractiveSignIn(presentingViewController: presentingViewController, resolve: promise.resolve, reject: promise.reject)
                 return
             }
 
-            // Try silent sign-in first
+            // Try silent sign-in first. The reservation covers the restore and
+            // the interactive fallback.
             GIDSignIn.sharedInstance.restorePreviousSignIn { [weak self] result, error in
-                if error != nil {
-                    // No previous sign-in, show interactive sign-in
-                    self?.performInteractiveSignIn(presentingViewController: presentingViewController, resolve: resolve, reject: reject)
-                    return
-                }
-
-                if let user = result {
-                    self?.handleSignInSuccess(user: user, resolve: resolve)
+                guard let self = self else { return }
+                if let user = result, error == nil {
+                    self.handleSignInSuccess(user: user, resolve: promise.resolve, reject: promise.reject)
                 } else {
-                    // No user found, show interactive sign-in
-                    self?.performInteractiveSignIn(presentingViewController: presentingViewController, resolve: resolve, reject: reject)
+                    // No previous sign-in, show interactive sign-in
+                    self.performInteractiveSignIn(presentingViewController: presentingViewController, resolve: promise.resolve, reject: promise.reject)
                 }
             }
         }
@@ -160,7 +158,8 @@ class GoogleAuth: NSObject {
         }
 
         DispatchQueue.main.async {
-            self.restoreSignIn(resolve: resolve, reject: reject)
+            guard let promise = self.reserve(.signIn, resolve: resolve, reject: reject) else { return }
+            self.restoreSignIn(resolve: promise.resolve, reject: promise.reject)
         }
     }
 
@@ -183,6 +182,40 @@ class GoogleAuth: NSObject {
 
     // MARK: - Private Helper Methods
 
+    /// Reserve the session for one operation. Call it on the main queue.
+    ///
+    /// Returns promise callbacks that release the reservation before they
+    /// settle the promise, so every outcome frees it. When another operation
+    /// is running, rejects with IN_PROGRESS and returns nil.
+    private func reserve(
+        _ operation: SessionOperation,
+        resolve: @escaping RCTPromiseResolveBlock,
+        reject: @escaping RCTPromiseRejectBlock
+    ) -> (resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock)? {
+        guard activeOperation == nil else {
+            reject("IN_PROGRESS", "Another sign-in, authorization or revoke request is already in progress", nil)
+            return nil
+        }
+        activeOperation = operation
+
+        // GoogleSignIn may call back on another queue
+        let settle: (@escaping () -> Void) -> Void = { [weak self] finish in
+            let releaseAndFinish = {
+                self?.activeOperation = nil
+                finish()
+            }
+            if Thread.isMainThread {
+                releaseAndFinish()
+            } else {
+                DispatchQueue.main.async(execute: releaseAndFinish)
+            }
+        }
+        return (
+            resolve: { value in settle { resolve(value) } },
+            reject: { code, message, error in settle { reject(code, message, error) } }
+        )
+    }
+
     private func presentInteractiveSignIn(resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
         guard isConfigured else {
             reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in", nil)
@@ -190,26 +223,23 @@ class GoogleAuth: NSObject {
         }
 
         DispatchQueue.main.async {
+            guard let promise = self.reserve(.signIn, resolve: resolve, reject: reject) else { return }
+
             guard let presentingViewController = self.getPresentingViewController() else {
-                reject("NO_VIEW_CONTROLLER", "No presenting view controller found", nil)
+                promise.reject("NO_VIEW_CONTROLLER", "No presenting view controller found", nil)
                 return
             }
-            self.performInteractiveSignIn(presentingViewController: presentingViewController, resolve: resolve, reject: reject)
+            self.performInteractiveSignIn(presentingViewController: presentingViewController, resolve: promise.resolve, reject: promise.reject)
         }
     }
 
     /// Restore the previous sign-in. "Nobody has signed in yet" is a result,
-    /// not an error.
+    /// not an error. The caller holds the session reservation.
     private func restoreSignIn(resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-        guard !isRevokingAccess else {
-            reject("IN_PROGRESS", "Access is being revoked. Sign in again once revokeAccess() has settled", nil)
-            return
-        }
-
         GIDSignIn.sharedInstance.restorePreviousSignIn { [weak self] user, error in
             guard let self = self else { return }
             if let user = user, error == nil {
-                self.handleSignInSuccess(user: user, resolve: resolve)
+                self.handleSignInSuccess(user: user, resolve: resolve, reject: reject)
                 return
             }
             let code = (error as NSError?)?.code
@@ -224,13 +254,8 @@ class GoogleAuth: NSObject {
         }
     }
 
+    /// Show the Google sign-in screen. The caller holds the session reservation.
     private func performInteractiveSignIn(presentingViewController: UIViewController, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-        guard !isInteractiveFlowActive, !isRevokingAccess else {
-            reject("IN_PROGRESS", "Another sign-in, authorization or revoke request is already in progress", nil)
-            return
-        }
-        isInteractiveFlowActive = true
-
         // Use configured scopes if available
         if !configuredScopes.isEmpty {
             GIDSignIn.sharedInstance.signIn(withPresenting: presentingViewController, hint: nil, additionalScopes: configuredScopes) { [weak self] result, error in
@@ -244,8 +269,6 @@ class GoogleAuth: NSObject {
     }
     
     private func handleSignInResult(result: GIDSignInResult?, error: Error?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-        isInteractiveFlowActive = false
-
         if let error = error {
             let nsError = error as NSError
             if nsError.code == GIDSignInError.canceled.rawValue {
@@ -261,7 +284,7 @@ class GoogleAuth: NSObject {
         }
         
         if let user = result?.user {
-            handleSignInSuccess(user: user, resolve: resolve)
+            handleSignInSuccess(user: user, resolve: resolve, reject: reject)
         } else {
             reject("SIGN_IN_ERROR", "No user returned from sign-in", nil)
         }
@@ -295,7 +318,7 @@ class GoogleAuth: NSObject {
             return
         }
 
-        guard !isRevokingAccess else {
+        guard activeOperation != .revoke else {
             reject("IN_PROGRESS", "Access is being revoked. Request authorization again once revokeAccess() has settled", nil)
             return
         }
@@ -327,43 +350,37 @@ class GoogleAuth: NSObject {
             return
         }
 
-        DispatchQueue.main.async {
-            guard let presentingViewController = self.getPresentingViewController() else {
-                reject("NO_VIEW_CONTROLLER", "No presenting view controller found", nil)
+        // The consent screen uses the same GoogleSignIn state as a sign-in
+        guard let promise = reserve(.authorization, resolve: resolve, reject: reject) else { return }
+
+        guard let presentingViewController = getPresentingViewController() else {
+            promise.reject("NO_VIEW_CONTROLLER", "No presenting view controller found", nil)
+            return
+        }
+
+        user.addScopes(requestedScopes, presenting: presentingViewController) { [weak self] result, error in
+            guard let self = self else { return }
+
+            if let nsError = error as NSError? {
+                switch nsError.code {
+                case GIDSignInError.canceled.rawValue:
+                    promise.resolve([
+                        "type": "cancelled",
+                        "data": NSNull()
+                    ])
+                case GIDSignInError.scopesAlreadyGranted.rawValue:
+                    self.resolveAuthorization(for: user, serverAuthCode: nil, resolve: promise.resolve, reject: promise.reject)
+                default:
+                    promise.reject("AUTHORIZATION_ERROR", "Authorization failed: \(nsError.localizedDescription)", nsError)
+                }
                 return
             }
 
-            guard !self.isInteractiveFlowActive, !self.isRevokingAccess else {
-                reject("IN_PROGRESS", "Another sign-in, authorization or revoke request is already in progress", nil)
+            guard let result = result else {
+                promise.reject("AUTHORIZATION_ERROR", "Authorization returned no result", nil)
                 return
             }
-            self.isInteractiveFlowActive = true
-
-            user.addScopes(requestedScopes, presenting: presentingViewController) { [weak self] result, error in
-                guard let self = self else { return }
-                self.isInteractiveFlowActive = false
-
-                if let nsError = error as NSError? {
-                    switch nsError.code {
-                    case GIDSignInError.canceled.rawValue:
-                        resolve([
-                            "type": "cancelled",
-                            "data": NSNull()
-                        ])
-                    case GIDSignInError.scopesAlreadyGranted.rawValue:
-                        self.resolveAuthorization(for: user, serverAuthCode: nil, resolve: resolve, reject: reject)
-                    default:
-                        reject("AUTHORIZATION_ERROR", "Authorization failed: \(nsError.localizedDescription)", nsError)
-                    }
-                    return
-                }
-
-                guard let result = result else {
-                    reject("AUTHORIZATION_ERROR", "Authorization returned no result", nil)
-                    return
-                }
-                self.resolveAuthorization(for: result.user, serverAuthCode: result.serverAuthCode, resolve: resolve, reject: reject)
-            }
+            self.resolveAuthorization(for: result.user, serverAuthCode: result.serverAuthCode, resolve: promise.resolve, reject: promise.reject)
         }
     }
 
@@ -406,26 +423,19 @@ class GoogleAuth: NSObject {
     @objc
     func revokeAccess(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
         DispatchQueue.main.async {
-            guard !self.isRevokingAccess, !self.isInteractiveFlowActive else {
-                reject("IN_PROGRESS", "Another sign-in, authorization or revoke request is already in progress", nil)
-                return
-            }
+            guard let promise = self.reserve(.revoke, resolve: resolve, reject: reject) else { return }
 
             guard GIDSignIn.sharedInstance.currentUser != nil else {
-                reject("NOT_SIGNED_IN", "Sign in before revoking access", nil)
+                promise.reject("NOT_SIGNED_IN", "Sign in before revoking access", nil)
                 return
             }
 
             // Revokes the app's access to the account and signs the user out
-            self.isRevokingAccess = true
             GIDSignIn.sharedInstance.disconnect { error in
-                DispatchQueue.main.async {
-                    self.isRevokingAccess = false
-                    if let error = error {
-                        reject("REVOKE_ACCESS_ERROR", "Failed to revoke access: \(error.localizedDescription)", error)
-                    } else {
-                        resolve(nil)
-                    }
+                if let error = error {
+                    promise.reject("REVOKE_ACCESS_ERROR", "Failed to revoke access: \(error.localizedDescription)", error)
+                } else {
+                    promise.resolve(nil)
                 }
             }
         }
@@ -670,12 +680,23 @@ class GoogleAuth: NSObject {
     
     // MARK: - Helper Methods
     
-    private func handleSignInSuccess(user: GIDGoogleUser, resolve: @escaping RCTPromiseResolveBlock) {
+    private func handleSignInSuccess(user: GIDGoogleUser, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
         guard let idToken = user.idToken?.tokenString else {
             resolve([
                 "type": "noSavedCredentialFound",
                 "data": NSNull()
             ])
+            return
+        }
+
+        // GoogleSignIn applies the hosted domain to the sign-in screen only. A
+        // restored user may have signed in before the domain was configured,
+        // so the domain is checked on the result of every sign-in.
+        if let hostedDomain = configuredHostedDomain,
+           !GoogleAuth.isAllowed(byHostedDomain: hostedDomain, claim: GoogleAuth.hostedDomainClaim(ofIdToken: idToken)) {
+            // Do not keep a session that the configuration does not allow
+            GIDSignIn.sharedInstance.signOut()
+            reject("HOSTED_DOMAIN_MISMATCH", "The account does not belong to the hosted domain \(hostedDomain)", nil)
             return
         }
         
@@ -689,6 +710,31 @@ class GoogleAuth: NSObject {
         ]
         
         resolve(response)
+    }
+
+    /// Whether an account may sign in when a hosted domain is configured.
+    /// `claim` is the ID token's `hd` claim, which only Workspace accounts have.
+    static func isAllowed(byHostedDomain hostedDomain: String, claim: String?) -> Bool {
+        let expected = hostedDomain.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !expected.isEmpty else { return true }
+        return claim?.trimmingCharacters(in: .whitespaces).lowercased() == expected
+    }
+
+    /// The `hd` claim of an ID token, read without verifying the token: it
+    /// comes straight from GoogleSignIn.
+    static func hostedDomainClaim(ofIdToken idToken: String) -> String? {
+        let segments = idToken.split(separator: ".")
+        guard segments.count >= 2 else { return nil }
+        var payload = String(segments[1])
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
+        guard let data = Data(base64Encoded: payload),
+              let claims = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let domain = claims["hd"] as? String, !domain.isEmpty else {
+            return nil
+        }
+        return domain
     }
 
     /// The user object returned to JS. Profile fields that Google did not
