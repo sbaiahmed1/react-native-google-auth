@@ -85,6 +85,11 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   private var cachedUserInfo: WritableMap? = null
   private var tokenExpiresAt: Long? = null
   
+  // Sign-in calls in flight, and whether a revoke is pending
+  private val sessionOperationLock = Any()
+  private var activeSignIns = 0
+  private var isRevokingAccess = false
+
   // Authorization: the promise waiting for the consent screen to come back
   private val authorizationLock = Any()
   private var pendingAuthorizationPromise: Promise? = null
@@ -229,6 +234,11 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       return
     }
 
+    if (!tryBeginSignIn()) {
+      promise.reject("IN_PROGRESS", "Access is being revoked. Sign in again once revokeAccess() has settled")
+      return
+    }
+
     coroutineScope.launch {
       try {
         val activity = getValidActivity()
@@ -310,7 +320,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           promise.reject("SIGN_IN_ERROR", "Sign in failed: " + (e.localizedMessage ?: "Unknown error"), e)
         }
       }
-    }
+    }.invokeOnCompletion { endSignIn() }
   }
 
   // MARK: - Authorization
@@ -534,6 +544,13 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       return
     }
 
+    // A sign-in that overlaps a revoke would be signed out when Google answers,
+    // even for the same account, so the two never run together.
+    if (!tryBeginRevoke()) {
+      promise.reject("IN_PROGRESS", "Another sign-in or revoke request is already in progress")
+      return
+    }
+
     // Play services revokes every scope granted to the app, whichever scopes
     // are named here, and drops its cached tokens for the account.
     val request = RevokeAccessRequest.builder()
@@ -556,15 +573,49 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
                 "REVOKE_ACCESS_ERROR",
                 "Access was revoked, but the local session could not be cleared: " + (e.localizedMessage ?: "Unknown error")
               )
+            } finally {
+              endRevoke()
             }
           }
         }
         .addOnFailureListener { e ->
+          endRevoke()
           Log.e(NAME, "Failed to revoke access: " + (e.localizedMessage ?: "Unknown error"))
           promise.reject("REVOKE_ACCESS_ERROR", "Failed to revoke access: " + (e.localizedMessage ?: "Unknown error"))
         }
     } catch (e: Exception) {
+      endRevoke()
       promise.reject("REVOKE_ACCESS_ERROR", "Failed to revoke access: " + (e.localizedMessage ?: "Unknown error"))
+    }
+  }
+
+  // Sign-in and revoke exclude each other: any number of sign-in calls may
+  // run, but none while a revoke is pending, and a revoke waits for none.
+  private fun tryBeginSignIn(): Boolean {
+    synchronized(sessionOperationLock) {
+      if (isRevokingAccess) return false
+      activeSignIns++
+      return true
+    }
+  }
+
+  private fun endSignIn() {
+    synchronized(sessionOperationLock) {
+      if (activeSignIns > 0) activeSignIns--
+    }
+  }
+
+  private fun tryBeginRevoke(): Boolean {
+    synchronized(sessionOperationLock) {
+      if (isRevokingAccess || activeSignIns > 0) return false
+      isRevokingAccess = true
+      return true
+    }
+  }
+
+  private fun endRevoke() {
+    synchronized(sessionOperationLock) {
+      isRevokingAccess = false
     }
   }
 
