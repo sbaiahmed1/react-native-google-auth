@@ -26,6 +26,9 @@ export const GoogleAuthErrorCodes = {
   // The OAuth client or SHA-1 setup in Google Cloud Console is wrong (Android)
   DEVELOPER_ERROR: 'DEVELOPER_ERROR',
 
+  // Authorization errors
+  AUTHORIZATION_ERROR: 'AUTHORIZATION_ERROR',
+
   // Platform-specific errors
   NO_ACTIVITY: 'NO_ACTIVITY', // Android
   NO_VIEW_CONTROLLER: 'NO_VIEW_CONTROLLER', // iOS
@@ -169,6 +172,12 @@ export function mapNativeErrorCode(nativeCode: string): GoogleAuthErrorCode {
     // Sign-in errors
     case 'DEVELOPER_ERROR':
       return GoogleAuthErrorCodes.DEVELOPER_ERROR;
+
+    case 'AUTHORIZATION_ERROR':
+      return GoogleAuthErrorCodes.AUTHORIZATION_ERROR;
+
+    case 'IN_PROGRESS':
+      return GoogleAuthErrorCodes.IN_PROGRESS;
     case 'SIGN_IN_ERROR':
       return GoogleAuthErrorCodes.SIGN_IN_ERROR;
     case 'SIGN_IN_REQUIRED':

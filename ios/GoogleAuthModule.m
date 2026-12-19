@@ -49,6 +49,29 @@ RCT_EXPORT_METHOD(signIn:(RCTPromiseResolveBlock)resolve
 
 
 
+// MARK: - Authorization
+
+RCT_EXPORT_METHOD(requestAuthorization:(NSDictionary *)params
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    Class GoogleAuthClass = NSClassFromString(@"GoogleAuth");
+    id googleAuth = GoogleAuthClass ? [GoogleAuthClass performSelector:@selector(shared)] : nil;
+    SEL selector = @selector(requestAuthorization:resolve:reject:);
+    if (![googleAuth respondsToSelector:selector]) {
+        reject(@"AUTHORIZATION_ERROR", @"GoogleAuth native implementation is not available", nil);
+        return;
+    }
+
+    NSMethodSignature *signature = [googleAuth methodSignatureForSelector:selector];
+    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+    [invocation setTarget:googleAuth];
+    [invocation setSelector:selector];
+    [invocation setArgument:&params atIndex:2];
+    [invocation setArgument:&resolve atIndex:3];
+    [invocation setArgument:&reject atIndex:4];
+    [invocation invoke];
+}
+
 // MARK: - Sign-out
 
 RCT_EXPORT_METHOD(signOut:(RCTPromiseResolveBlock)resolve

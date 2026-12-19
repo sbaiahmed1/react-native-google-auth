@@ -205,6 +205,81 @@ class GoogleAuth: NSObject {
         }
     }
     
+    // MARK: - Authorization
+
+    @objc
+    func requestAuthorization(_ params: [String: Any], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        let requestedScopes = ((params["scopes"] as? [Any]) ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
+        guard !requestedScopes.isEmpty else {
+            reject("INVALID_SCOPES_TYPE", "requestAuthorization needs a non-empty array of scope strings", nil)
+            return
+        }
+
+        guard let user = GIDSignIn.sharedInstance.currentUser else {
+            reject("NOT_SIGNED_IN", "Sign in before requesting authorization", nil)
+            return
+        }
+
+        // Nothing to ask for: return a fresh access token without showing UI.
+        let granted = Set(user.grantedScopes ?? [])
+        if Set(requestedScopes).isSubset(of: granted) {
+            resolveAuthorization(for: user, serverAuthCode: nil, resolve: resolve, reject: reject)
+            return
+        }
+
+        DispatchQueue.main.async {
+            guard let presentingViewController = self.getPresentingViewController() else {
+                reject("NO_VIEW_CONTROLLER", "No presenting view controller found", nil)
+                return
+            }
+
+            user.addScopes(requestedScopes, presenting: presentingViewController) { [weak self] result, error in
+                guard let self = self else { return }
+
+                if let nsError = error as NSError? {
+                    switch nsError.code {
+                    case GIDSignInError.canceled.rawValue:
+                        resolve([
+                            "type": "cancelled",
+                            "data": NSNull()
+                        ])
+                    case GIDSignInError.scopesAlreadyGranted.rawValue:
+                        self.resolveAuthorization(for: user, serverAuthCode: nil, resolve: resolve, reject: reject)
+                    default:
+                        reject("AUTHORIZATION_ERROR", "Authorization failed: \(nsError.localizedDescription)", nsError)
+                    }
+                    return
+                }
+
+                guard let result = result else {
+                    reject("AUTHORIZATION_ERROR", "Authorization returned no result", nil)
+                    return
+                }
+                self.resolveAuthorization(for: result.user, serverAuthCode: result.serverAuthCode, resolve: resolve, reject: reject)
+            }
+        }
+    }
+
+    /// Resolve with a valid access token and the scopes granted so far.
+    private func resolveAuthorization(for user: GIDGoogleUser, serverAuthCode: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        user.refreshTokensIfNeeded { refreshedUser, error in
+            if let error = error {
+                reject("AUTHORIZATION_ERROR", "Failed to get an access token: \(error.localizedDescription)", error)
+                return
+            }
+            let current = refreshedUser ?? user
+            let authCode: Any = serverAuthCode.map { $0 as Any } ?? NSNull()
+            resolve([
+                "type": "success",
+                "data": [
+                    "accessToken": current.accessToken.tokenString,
+                    "grantedScopes": current.grantedScopes ?? [],
+                    "serverAuthCode": authCode
+                ]
+            ])
+        }
+    }
+
     // MARK: - Sign-out
     
     @objc

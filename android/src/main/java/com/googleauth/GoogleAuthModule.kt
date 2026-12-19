@@ -1,6 +1,8 @@
 package com.googleauth
 
+import android.accounts.Account
 import android.app.Activity
+import android.content.Intent
 import android.content.SharedPreferences
 import android.util.Log
 import androidx.lifecycle.Lifecycle
@@ -24,7 +26,13 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Scope
 import com.google.android.gms.common.GoogleApiAvailability
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,15 +84,33 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   private var cachedUserInfo: WritableMap? = null
   private var tokenExpiresAt: Long? = null
   
+  // Authorization: the promise waiting for the consent screen to come back
+  private val authorizationLock = Any()
+  private var pendingAuthorizationPromise: Promise? = null
+
+  private val authorizationResultListener = object : BaseActivityEventListener() {
+    override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+      if (requestCode == REQUEST_CODE_AUTHORIZE) {
+        handleAuthorizationActivityResult(resultCode, data)
+      }
+    }
+  }
+
   init {
     // Register lifecycle observer to handle app state changes on main thread
     reactApplicationContext.runOnUiQueueThread {
       ProcessLifecycleOwner.get().lifecycle.addObserver(this)
     }
+    reactApplicationContext.addActivityEventListener(authorizationResultListener)
   }
   
   override fun onCatalystInstanceDestroy() {
     super.onCatalystInstanceDestroy()
+    reactApplicationContext.removeActivityEventListener(authorizationResultListener)
+    takePendingAuthorizationPromise()?.reject(
+      "AUTHORIZATION_ERROR",
+      "The app was reloaded before the authorization finished"
+    )
     // Remove lifecycle observer to prevent memory leaks
     try {
       ProcessLifecycleOwner.get().lifecycle.removeObserver(this)
@@ -263,6 +289,161 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           promise.reject("SIGN_IN_ERROR", "Sign in failed: " + (e.localizedMessage ?: "Unknown error"), e)
         }
       }
+    }
+  }
+
+  // MARK: - Authorization
+
+  override fun requestAuthorization(params: ReadableMap, promise: Promise) {
+    val scopes = mutableListOf<Scope>()
+    params.getArray("scopes")?.let { array ->
+      for (index in 0 until array.size()) {
+        if (array.getType(index) == ReadableType.String) {
+          array.getString(index)?.takeIf { it.isNotBlank() }?.let { scopes.add(Scope(it)) }
+        }
+      }
+    }
+    if (scopes.isEmpty()) {
+      promise.reject("INVALID_SCOPES_TYPE", "requestAuthorization needs a non-empty array of scope strings")
+      return
+    }
+
+    val offlineAccess = params.hasKey("offlineAccess") && params.getBoolean("offlineAccess")
+    val forceConsent = params.hasKey("forceConsent") && params.getBoolean("forceConsent")
+
+    val activity = getValidActivity()
+    if (activity == null) {
+      promise.reject("NO_ACTIVITY", "No valid activity available. Please ensure the app is in the foreground.")
+      return
+    }
+
+    val requestBuilder = AuthorizationRequest.builder().setRequestedScopes(scopes)
+
+    if (offlineAccess) {
+      val serverClientId = getClientId()
+      if (serverClientId == null) {
+        promise.reject("INVALID_CONFIG", "offlineAccess needs a web client ID. Provide webClientId in configure() or configure it natively.")
+        return
+      }
+      requestBuilder.requestOfflineAccess(serverClientId, forceConsent)
+    }
+
+    hostedDomain?.takeIf { it.isNotBlank() }?.let { requestBuilder.filterByHostedDomain(it) }
+
+    // Ask for the signed-in account, so the access token belongs to the same
+    // user as the ID token. Without a session, Google lets the user pick.
+    signedInEmail()?.let { requestBuilder.setAccount(Account(it, GOOGLE_ACCOUNT_TYPE)) }
+
+    synchronized(authorizationLock) {
+      if (pendingAuthorizationPromise != null) {
+        promise.reject("IN_PROGRESS", "Another authorization request is already in progress")
+        return
+      }
+      pendingAuthorizationPromise = promise
+    }
+
+    try {
+      Identity.getAuthorizationClient(activity)
+        .authorize(requestBuilder.build())
+        .addOnSuccessListener { result ->
+          val pendingIntent = result.pendingIntent
+          if (result.hasResolution() && pendingIntent != null) {
+            // The user has to grant access: show Google's consent screen.
+            try {
+              activity.startIntentSenderForResult(
+                pendingIntent.intentSender, REQUEST_CODE_AUTHORIZE, null, 0, 0, 0, null
+              )
+            } catch (e: Exception) {
+              Log.e(NAME, "Failed to show the authorization screen: " + (e.localizedMessage ?: "Unknown error"))
+              takePendingAuthorizationPromise()?.reject(
+                "AUTHORIZATION_ERROR",
+                "Failed to show the authorization screen: " + (e.localizedMessage ?: "Unknown error")
+              )
+            }
+          } else {
+            // Access was granted before: no UI needed.
+            takePendingAuthorizationPromise()?.resolve(authorizationResultToMap(result))
+          }
+        }
+        .addOnFailureListener { e -> rejectAuthorization(e) }
+    } catch (e: Exception) {
+      rejectAuthorization(e)
+    }
+  }
+
+  private fun handleAuthorizationActivityResult(resultCode: Int, data: Intent?) {
+    val promise = takePendingAuthorizationPromise() ?: return
+
+    if (resultCode != Activity.RESULT_OK || data == null) {
+      promise.resolve(cancelledAuthorizationMap())
+      return
+    }
+
+    try {
+      val result = Identity.getAuthorizationClient(reactApplicationContext)
+        .getAuthorizationResultFromIntent(data)
+      promise.resolve(authorizationResultToMap(result))
+    } catch (e: ApiException) {
+      if (e.statusCode == CommonStatusCodes.CANCELED) {
+        promise.resolve(cancelledAuthorizationMap())
+      } else {
+        promise.reject(
+          "AUTHORIZATION_ERROR",
+          "Authorization failed (status " + e.statusCode + "): " + (e.localizedMessage ?: "Unknown error")
+        )
+      }
+    } catch (e: Exception) {
+      promise.reject("AUTHORIZATION_ERROR", "Authorization failed: " + (e.localizedMessage ?: "Unknown error"))
+    }
+  }
+
+  private fun rejectAuthorization(e: Exception) {
+    Log.e(NAME, "Authorization failed: " + (e.localizedMessage ?: "Unknown error"))
+    val promise = takePendingAuthorizationPromise() ?: return
+    if (e is ApiException && e.statusCode == CommonStatusCodes.CANCELED) {
+      promise.resolve(cancelledAuthorizationMap())
+    } else {
+      promise.reject("AUTHORIZATION_ERROR", "Authorization failed: " + (e.localizedMessage ?: "Unknown error"))
+    }
+  }
+
+  private fun takePendingAuthorizationPromise(): Promise? {
+    synchronized(authorizationLock) {
+      val promise = pendingAuthorizationPromise
+      pendingAuthorizationPromise = null
+      return promise
+    }
+  }
+
+  private fun authorizationResultToMap(result: AuthorizationResult): WritableMap {
+    val grantedScopes = Arguments.createArray().apply {
+      result.grantedScopes.forEach { pushString(it) }
+    }
+    val data = Arguments.createMap().apply {
+      putString("accessToken", result.accessToken)
+      putArray("grantedScopes", grantedScopes)
+      putString("serverAuthCode", result.serverAuthCode)
+    }
+    return Arguments.createMap().apply {
+      putString("type", "success")
+      putMap("data", data)
+    }
+  }
+
+  private fun cancelledAuthorizationMap(): WritableMap {
+    return Arguments.createMap().apply {
+      putString("type", "cancelled")
+      putNull("data")
+    }
+  }
+
+  /** Email of the signed-in user, from memory or from the saved session. */
+  private fun signedInEmail(): String? {
+    synchronized(credentialLock) {
+      if (cachedUserInfo == null) {
+        loadCredentialsSecurely()
+      }
+      return cachedUserInfo?.getString("email")?.takeIf { it.isNotBlank() }
     }
   }
 
@@ -1101,6 +1282,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     private const val PREF_USER_INFO = "user_info"
     private const val PREF_TOKEN_EXPIRES_AT = "token_expires_at"
     private const val PREF_IS_SIGNED_IN = "is_signed_in"
+    private const val REQUEST_CODE_AUTHORIZE = 53741
+    private const val GOOGLE_ACCOUNT_TYPE = "com.google"
     private const val DEVELOPER_SETUP_MESSAGE =
       "Developer console is not set up correctly. Please verify your OAuth 2.0 Client ID configuration in Google Cloud Console and ensure the SHA-1 fingerprint is correctly added."
     private val USER_FIELDS = listOf("id", "name", "email", "photo", "familyName", "givenName")
