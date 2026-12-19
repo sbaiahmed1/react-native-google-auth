@@ -45,6 +45,14 @@ android {
     }
   }
 
+  testOptions {
+    unitTests {
+      // Credential options keep their values in an android.os.Bundle, which
+      // the JVM unit tests only have as a stub.
+      returnDefaultValues = true
+    }
+  }
+
   lintOptions {
     disable "GradleCompatible"
   }
@@ -99,4 +107,6 @@ dependencies {
   // Lifecycle components for activity state management
   implementation "androidx.lifecycle:lifecycle-process:2.8.7"
   implementation "androidx.lifecycle:lifecycle-common:2.8.7"
+
+  testImplementation "junit:junit:4.13.2"
 }

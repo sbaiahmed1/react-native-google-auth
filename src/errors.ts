@@ -25,6 +25,8 @@ export const GoogleAuthErrorCodes = {
   NOT_SIGNED_IN: 'NOT_SIGNED_IN',
   // The OAuth client or SHA-1 setup in Google Cloud Console is wrong (Android)
   DEVELOPER_ERROR: 'DEVELOPER_ERROR',
+  // The chosen account is outside the `hostedDomain` passed to configure() (Android)
+  HOSTED_DOMAIN_MISMATCH: 'HOSTED_DOMAIN_MISMATCH',
 
   // Authorization errors
   AUTHORIZATION_ERROR: 'AUTHORIZATION_ERROR',
@@ -173,6 +175,8 @@ export function mapNativeErrorCode(nativeCode: string): GoogleAuthErrorCode {
     // Sign-in errors
     case 'DEVELOPER_ERROR':
       return GoogleAuthErrorCodes.DEVELOPER_ERROR;
+    case 'HOSTED_DOMAIN_MISMATCH':
+      return GoogleAuthErrorCodes.HOSTED_DOMAIN_MISMATCH;
 
     case 'AUTHORIZATION_ERROR':
       return GoogleAuthErrorCodes.AUTHORIZATION_ERROR;

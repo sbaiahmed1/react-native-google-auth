@@ -21,7 +21,6 @@ import androidx.credentials.exceptions.GetCredentialCustomException
 import androidx.credentials.exceptions.NoCredentialException
 import com.facebook.react.bridge.*
 import com.facebook.react.module.annotations.ReactModule
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
@@ -305,6 +304,11 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           // No throwable: it would put this internal exception's class name in
           // front of the message on the JS side.
           promise.reject("DEVELOPER_ERROR", e.localizedMessage ?: DEVELOPER_SETUP_MESSAGE)
+        }
+      } catch (e: HostedDomainMismatchException) {
+        Log.w("GoogleAuth", "Sign in refused: " + e.message)
+        withContext(Dispatchers.Main) {
+          promise.reject("HOSTED_DOMAIN_MISMATCH", e.message ?: "The account is not in the configured hosted domain")
         }
       } catch (e: Exception) {
         Log.e("GoogleAuth", "Sign in failed: " + (e.localizedMessage ?: "Unknown error"))
@@ -1049,19 +1053,6 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     }
   }
   
-  /**
-   * Whether a Credential Manager failure is really a wrong OAuth client or
-   * SHA-1 setup. Play services reports it with status 10 (DEVELOPER_ERROR) and
-   * the text "[28444] Developer console is not set up correctly", under
-   * several exception types, including NoCredentialException.
-   */
-  private fun isDeveloperSetupFailure(exception: GetCredentialException): Boolean {
-    val message = (exception.errorMessage?.toString() ?: exception.message ?: "").lowercase()
-    return message.contains("developer console is not set up") ||
-           message.contains("[28444]") ||
-           message.contains("developer_error")
-  }
-
   private fun isRetryableError(exception: Exception): Boolean {
     val message = exception.message?.lowercase() ?: ""
     return message.contains("network") ||
@@ -1142,12 +1133,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       try {
         executeWithRetry(maxRetries = 2, operationName = "silent sign-in") {
           val clientId = getClientId() ?: throw IllegalStateException("No client ID available")
-          val googleIdOption = GetGoogleIdOption.Builder()
-            .setServerClientId(clientId)
-            .setFilterByAuthorizedAccounts(true) // Only show accounts that have previously signed in
-            // With a single authorized account, sign in without showing the sheet
-            .setAutoSelectEnabled(autoSelect)
-            .build()
+          val googleIdOption = SignInRequests.authorizedAccountsOption(clientId, autoSelect)
 
           val request = GetCredentialRequest.Builder()
             .addCredentialOption(googleIdOption)
@@ -1165,7 +1151,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       } catch (e: NoCredentialException) {
         // Play services also reports a wrong OAuth client or SHA-1 as "no
         // credential". Tell that apart before treating it as "nobody has signed in".
-        if (isDeveloperSetupFailure(e)) {
+        if (SignInRequests.isDeveloperSetupFailure(e)) {
           throw DeveloperConfigurationException(DEVELOPER_SETUP_MESSAGE, e)
         }
         throw NoSavedCredentialException()
@@ -1182,10 +1168,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       try {
         executeWithRetry(maxRetries = 1, operationName = "create account") {
           val clientId = getClientId() ?: throw IllegalStateException("No client ID available")
-          val googleIdOption = GetGoogleIdOption.Builder()
-            .setServerClientId(clientId)
-            .setFilterByAuthorizedAccounts(false)
-            .build()
+          val googleIdOption = SignInRequests.allAccountsOption(clientId)
 
           val request = GetCredentialRequest.Builder()
             .addCredentialOption(googleIdOption)
@@ -1199,13 +1182,13 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         }
       } catch (e: GetCredentialCustomException) {
         throw DeveloperConfigurationException(
-          if (isDeveloperSetupFailure(e)) DEVELOPER_SETUP_MESSAGE else getDetailedErrorMessage(e),
+          if (SignInRequests.isDeveloperSetupFailure(e)) DEVELOPER_SETUP_MESSAGE else getDetailedErrorMessage(e),
           e
         )
       } catch (e: GetCredentialCancellationException) {
         cancelledSignInMap()
       } catch (e: NoCredentialException) {
-        if (isDeveloperSetupFailure(e)) {
+        if (SignInRequests.isDeveloperSetupFailure(e)) {
           throw DeveloperConfigurationException(DEVELOPER_SETUP_MESSAGE, e)
         }
         // The device has no Google account to offer, or Google is not showing
@@ -1253,7 +1236,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         // A response with an undeclared type would slip past callers that only
         // handle the documented ones, so this is a rejection.
         throw DeveloperConfigurationException(
-          if (isDeveloperSetupFailure(e)) DEVELOPER_SETUP_MESSAGE else getDetailedErrorMessage(e),
+          if (SignInRequests.isDeveloperSetupFailure(e)) DEVELOPER_SETUP_MESSAGE else getDetailedErrorMessage(e),
           e
         )
       } catch (e: GetCredentialCancellationException) {
@@ -1271,7 +1254,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       } catch (e: GetCredentialException) {
         Log.d(NAME, "GetCredentialException caught - Type: " + e.type + ", Message: " + (e.localizedMessage ?: "Unknown error"))
         Log.e(NAME, "Interactive sign-in failed - Type: " + e.type + ", Message: " + (e.localizedMessage ?: "Unknown error"), e)
-        if (isDeveloperSetupFailure(e)) {
+        if (SignInRequests.isDeveloperSetupFailure(e)) {
           throw DeveloperConfigurationException(DEVELOPER_SETUP_MESSAGE, e)
         }
         throw e
@@ -1287,7 +1270,15 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL -> {
         try {
           val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
-          
+
+          // Only the dialog can filter accounts by hosted domain. The bottom
+          // sheet and the silent paths offer any account, so the domain is
+          // checked here, before the session is cached.
+          val hostedDomainClaim = decodeIdTokenPayload(googleIdTokenCredential.idToken)?.optNonEmptyString("hd")
+          if (!SignInRequests.isAllowedByHostedDomain(hostedDomain, hostedDomainClaim)) {
+            throw HostedDomainMismatchException(hostedDomain ?: "")
+          }
+
           // Cache the ID token and parse expiration with thread safety
           synchronized(credentialLock) {
             cachedIdToken = googleIdTokenCredential.idToken
@@ -1534,6 +1525,10 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
 
   /** Silent sign-in found no account that has already authorized this app. */
   private class NoSavedCredentialException : Exception("No saved credential found")
+
+  /** The chosen account is outside the hosted domain passed to configure(). */
+  private class HostedDomainMismatchException(hostedDomain: String) :
+    Exception("The account does not belong to the hosted domain $hostedDomain")
 
   /** The OAuth client / SHA-1 setup in Google Cloud Console is wrong. */
   private class DeveloperConfigurationException(message: String, cause: Throwable) : Exception(message, cause)

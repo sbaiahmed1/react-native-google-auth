@@ -142,6 +142,11 @@ jobs:
         run: |
           yarn turbo run build:android --cache-dir="${{ env.TURBO_CACHE_DIR }}"
 
+      - name: Run the library's Android unit tests
+        if: env.turbo_cache_hit != 1
+        working-directory: example/android
+        run: ./gradlew :react-native-google-auth:testDebugUnitTest --no-daemon --console=plain
+
 
 
   build-ios:
