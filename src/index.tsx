@@ -9,6 +9,9 @@ import type {
   GetTokensResponse,
   RefreshTokensResponse,
   PlayServicesInfo,
+  RequestAuthorizationParams,
+  AuthorizationResponse,
+  AuthorizationResult,
 } from './NativeGoogleAuth';
 import { GoogleAuthScopes } from './NativeGoogleAuth';
 import { GoogleAuthErrorCodes, createErrorResponse } from './errors';
@@ -82,6 +85,9 @@ export type {
   GetTokensResponse,
   RefreshTokensResponse,
   PlayServicesInfo,
+  RequestAuthorizationParams,
+  AuthorizationResponse,
+  AuthorizationResult,
 };
 
 // Export error types and utilities
@@ -115,6 +121,40 @@ export const GoogleAuth = {
    */
   signIn: (): Promise<OneTapResponse> => {
     return NativeGoogleAuth.signIn();
+  },
+
+  /**
+   * Ask the user for access to Google APIs (OAuth 2.0 scopes) and get an
+   * access token for them.
+   *
+   * No UI is shown when every scope was already granted. Resolves
+   * `{ type: 'cancelled', data: null }` when the user dismisses the consent
+   * screen.
+   *
+   * On iOS the user must be signed in first (rejects with `NOT_SIGNED_IN`
+   * otherwise). On Android it also works without a prior sign-in.
+   */
+  requestAuthorization: (
+    params: RequestAuthorizationParams
+  ): Promise<AuthorizationResult> => {
+    const scopes = params?.scopes;
+    if (
+      !Array.isArray(scopes) ||
+      scopes.length === 0 ||
+      scopes.some((scope) => typeof scope !== 'string' || scope.length === 0)
+    ) {
+      return Promise.reject(
+        createErrorResponse(
+          GoogleAuthErrorCodes.INVALID_SCOPES_TYPE,
+          'requestAuthorization needs a non-empty array of scope strings'
+        )
+      );
+    }
+    return NativeGoogleAuth.requestAuthorization({
+      scopes,
+      offlineAccess: params.offlineAccess === true,
+      forceConsent: params.forceConsent === true,
+    });
   },
 
   /**

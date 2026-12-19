@@ -85,14 +85,14 @@ export interface ConfigureParams {
   hostedDomain?: string;
 
   /**
-   * @deprecated Not implemented: this option has no effect on either platform.
-   * A server auth code needs an authorization API that this library does not
-   * have yet.
+   * @deprecated This option has no effect. To get a server auth code, call
+   * `GoogleAuth.requestAuthorization({ scopes, offlineAccess: true })`.
    */
   offlineAccess?: boolean;
 
   /**
-   * @deprecated Not implemented: this option has no effect on either platform.
+   * @deprecated This option has no effect. Use `forceConsent` in
+   * `GoogleAuth.requestAuthorization()`.
    */
   forceCodeForRefreshToken?: boolean;
 
@@ -190,6 +190,45 @@ export interface RefreshTokensResponse {
   expiresAt?: number;
 }
 
+export interface RequestAuthorizationParams {
+  /**
+   * OAuth 2.0 scopes to request access for, e.g.
+   * [GoogleAuthScopes.DRIVE_READONLY]. Must not be empty.
+   */
+  scopes: (GoogleAuthScopes | string)[];
+
+  /**
+   * Also return a server auth code, which a backend can exchange for a
+   * refresh token. Needs a web client ID (`webClientId`, or one configured
+   * natively).
+   *
+   * On iOS a server auth code is returned whenever a web client ID is
+   * configured, and only when the user is asked for consent.
+   */
+  offlineAccess?: boolean;
+
+  /**
+   * With `offlineAccess`, ask for consent again so that Google issues a new
+   * refresh token, even if the user already granted the scopes.
+   * @platform Android
+   */
+  forceConsent?: boolean;
+}
+
+export interface AuthorizationResponse {
+  type: 'success';
+  data: {
+    /** Short-lived OAuth 2.0 access token for the granted scopes. */
+    accessToken: string | null;
+    /** All scopes the user has granted to the app so far. */
+    grantedScopes: string[];
+    /** Present when offline access was requested and consent was given. */
+    serverAuthCode: string | null;
+  };
+}
+
+export type AuthorizationResult = AuthorizationResponse | CancelledResponse;
+
 export interface PlayServicesInfo {
   isAvailable: boolean;
   status?: number;
@@ -209,6 +248,11 @@ export interface Spec extends TurboModule {
   getTokens(): Promise<GetTokensResponse>;
   refreshTokens(): Promise<RefreshTokensResponse>;
   isTokenExpired(): Promise<boolean>;
+
+  // Authorization (access to Google APIs)
+  requestAuthorization(
+    params: RequestAuthorizationParams
+  ): Promise<AuthorizationResult>;
 
   // Profile management
   getCurrentUser(): Promise<User | null>;
