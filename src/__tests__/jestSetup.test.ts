@@ -95,4 +95,29 @@ describe('jest setup', () => {
 
     await expect(GoogleAuth.getCurrentUser()).resolves.toEqual(mockUser);
   });
+
+  // The README example, as written there
+  describe('with the call history cleared before each test', () => {
+    beforeEach(() => {
+      jest.clearAllMocks();
+    });
+
+    it('handles a cancelled sign-in', async () => {
+      mockGoogleAuthNativeModule.signIn.mockResolvedValueOnce({
+        type: 'cancelled',
+        data: null,
+      });
+
+      expect(isCancelledResponse(await GoogleAuth.signIn())).toBe(true);
+    });
+
+    it('signs in', async () => {
+      const response = await GoogleAuth.signIn();
+
+      expect(response.type === 'success' && response.data.user).toEqual(
+        mockUser
+      );
+      expect(mockGoogleAuthNativeModule.signIn).toHaveBeenCalledTimes(1);
+    });
+  });
 });
