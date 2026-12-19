@@ -1,16 +1,76 @@
-# `react-native-google-auth`
+<a href="https://www.npmjs.com/package/react-native-google-auth">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/banner-dark.png" />
+    <img alt="react-native-google-auth: Sign in with Google for React Native, on Android and iOS" src="./.github/assets/banner-light.png" width="100%" />
+  </picture>
+</a>
 
-[![npm version](https://img.shields.io/npm/v/react-native-google-auth.svg)](https://www.npmjs.com/package/react-native-google-auth)
-[![npm downloads](https://img.shields.io/npm/dm/react-native-google-auth.svg)](https://www.npmjs.com/package/react-native-google-auth)
-[![license](https://img.shields.io/npm/l/react-native-google-auth.svg)](./LICENSE)
+<div align="center">
+  <p>
+    <a href="https://www.npmjs.com/package/react-native-google-auth"><img src="https://img.shields.io/npm/v/react-native-google-auth?style=for-the-badge&color=blue" alt="npm version" /></a>
+    <a href="https://www.npmjs.com/package/react-native-google-auth"><img src="https://img.shields.io/npm/dm/react-native-google-auth?style=for-the-badge" alt="downloads per month" /></a>
+    <a href="https://github.com/sbaiahmed1/react-native-google-auth/blob/main/LICENSE"><img src="https://img.shields.io/github/license/sbaiahmed1/react-native-google-auth?style=for-the-badge&color=orange" alt="license" /></a>
+    <a href="https://github.com/sbaiahmed1/react-native-google-auth/stargazers"><img src="https://img.shields.io/github/stars/sbaiahmed1/react-native-google-auth?style=for-the-badge&color=yellow" alt="stars" /></a>
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/Android-Credential%20Manager-34A853?style=for-the-badge&logo=android&logoColor=white" alt="Android: Credential Manager" />
+    <img src="https://img.shields.io/badge/iOS-Google%20Sign--In-4285F4?style=for-the-badge&logo=apple&logoColor=white" alt="iOS: Google Sign-In" />
+    <img src="https://img.shields.io/badge/Expo-Config%20plugin-000020?style=for-the-badge&logo=expo&logoColor=white" alt="Expo config plugin" />
+    <img src="https://img.shields.io/badge/TypeScript-Typed-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript types" />
+  </p>
+  <p>
+    <a href="#installation"><b>Installation</b></a> ·
+    <a href="#quick-start"><b>Quick start</b></a> ·
+    <a href="#usage"><b>Usage</b></a> ·
+    <a href="#api-reference"><b>API reference</b></a> ·
+    <a href="#troubleshooting"><b>Troubleshooting</b></a>
+  </p>
+</div>
 
 Sign in with Google for React Native and Expo apps, on Android and iOS, with one TypeScript API.
 
-- Signs users in with Google's current sign-in on each platform: Credential Manager on Android and Google Sign-In on iOS.
-- Returns an ID token for your backend, and access tokens for Google APIs such as Drive or Calendar.
-- Lets you choose each step: restore a session when the app starts, offer the accounts on the device, or show the sign-in dialog.
-- Supports a nonce, a Google Workspace domain restriction, sign-out and access revocation.
-- Includes a "Sign in with Google" button, an Expo config plugin and a Jest mock.
+<p align="center">
+  <img alt="The example app on iOS and Android: a Sign in with Google button, its theme and shape options, and the step-by-step sign-in methods" src="./.github/assets/hero.png" width="640" />
+</p>
+
+## Features
+
+- **Google's current sign-in on each platform.** Credential Manager on Android and Google Sign-In on iOS, behind one API.
+- **Tokens for your backend and for Google APIs.** An ID token at sign-in, and access tokens for scopes such as Drive or Calendar.
+- **Every sign-in step, when you want it.** Restore a session when the app starts, offer the accounts on the device, or show the sign-in dialog.
+- **Nonce, domain restriction and revocation.** A nonce for Supabase and Firebase, a Google Workspace domain filter, sign-out and access revocation.
+- **A Sign in with Google button.** Light, dark and neutral themes that follow Google's branding guidelines.
+- **Expo config plugin.** Reads your client IDs from the plugin options or from your Firebase files.
+- **Jest mock included.** Test your sign-in code without the native module.
+- **Typed results.** A sign-in resolves `success`, `cancelled` or `noSavedCredentialFound`, with type guards for each.
+
+## Quick start
+
+```tsx
+import {
+  GoogleAuth,
+  GoogleAuthButton,
+  isSuccessResponse,
+} from 'react-native-google-auth';
+
+// Once, when your app starts
+await GoogleAuth.configure({
+  iosClientId: 'YOUR_IOS_CLIENT_ID.apps.googleusercontent.com',
+  webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com',
+});
+
+// When the user taps the button
+const onPress = async () => {
+  const response = await GoogleAuth.signIn();
+  if (isSuccessResponse(response)) {
+    console.log(response.data.user.email, response.data.idToken);
+  }
+};
+
+<GoogleAuthButton onPress={onPress} />;
+```
+
+The client IDs come from the Google Cloud console. [Create the client IDs](#create-the-client-ids) shows how to get them.
 
 ## Requirements
 

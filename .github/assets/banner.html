@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- Source of banner-light.png and banner-dark.png. Render at 880 by 220 CSS pixels, scale 2:
+     add ?theme=dark to the URL for the dark one. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>react-native-google-auth banner</title>
+<style>
+  :root {
+    --ink: #111318; --muted: #5b6069; --paper: #ffffff; --tile: #111318; --glyph: #ffffff;
+    --blue: rgba(66, 133, 244, 0.30); --red: rgba(234, 67, 53, 0.22);
+    --yellow: rgba(251, 188, 5, 0.30); --green: rgba(52, 168, 83, 0.24);
+  }
+  :root.dark {
+    --ink: #f4f5f7; --muted: #a3a9b5; --paper: #0d0f14; --tile: #f4f5f7; --glyph: #111318;
+    --blue: rgba(66, 133, 244, 0.42); --red: rgba(234, 67, 53, 0.30);
+    --yellow: rgba(251, 188, 5, 0.22); --green: rgba(52, 168, 83, 0.30);
+  }
+  html, body { margin: 0; width: 880px; height: 220px; overflow: hidden; background: transparent; }
+  .banner {
+    position: relative; width: 880px; height: 220px; border-radius: 12px; overflow: hidden;
+    background:
+      radial-gradient(420px 300px at 0% 100%, var(--blue), transparent 70%),
+      radial-gradient(380px 260px at 100% 0%, var(--red), transparent 70%),
+      radial-gradient(360px 260px at 100% 100%, var(--yellow), transparent 70%),
+      radial-gradient(340px 240px at 0% 0%, var(--green), transparent 70%),
+      var(--paper);
+    font-family: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+  }
+  .row { display: flex; align-items: center; gap: 18px; }
+  .tile { width: 64px; height: 64px; border-radius: 17px; background: var(--tile); position: relative; flex: none; }
+  .tile svg { position: absolute; inset: 0; }
+  h1 { margin: 0; font-size: 60px; line-height: 64px; font-weight: 800; letter-spacing: -0.055em; color: var(--ink); white-space: nowrap; }
+  .google { position: relative; }
+  .google i {
+    position: absolute; left: 2px; right: 3px; bottom: -7px; height: 6px; border-radius: 3px;
+    background: linear-gradient(90deg, #4285f4 0 25%, #ea4335 25% 50%, #fbbc05 50% 75%, #34a853 75% 100%);
+  }
+  p { margin: 22px 0 0; font-size: 23px; line-height: 28px; font-weight: 600; letter-spacing: -0.02em; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="banner">
+  <div class="row">
+    <div class="tile">
+      <svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
+        <circle cx="29" cy="24" r="9" fill="var(--glyph)"/>
+        <path d="M12 50c1.500-10 8.500-15.500 17-15.500S44.500 40 46 50z" fill="var(--glyph)"/>
+        <circle cx="45" cy="43" r="11" fill="var(--tile)"/>
+        <circle cx="45" cy="43" r="8.500" fill="#34a853"/>
+        <path d="M40.800 43.300l3 3 5.600-6" fill="none" stroke="#fff" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <h1>react-native-<span class="google">google<i></i></span>-auth</h1>
+  </div>
+  <p>Sign in with Google for React Native, on Android and iOS.</p>
+</div>
+<script>
+  if (new URLSearchParams(location.search).get('theme') === 'dark') document.documentElement.classList.add('dark');
+</script>
+</body>
+</html>
