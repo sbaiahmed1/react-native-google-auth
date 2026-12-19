@@ -85,32 +85,32 @@ export interface ConfigureParams {
   hostedDomain?: string;
 
   /**
-   * Request offline access (refresh token)
-   * Enables token refresh without user interaction
+   * @deprecated Not implemented: this option has no effect on either platform.
+   * A server auth code needs an authorization API that this library does not
+   * have yet.
    */
   offlineAccess?: boolean;
 
   /**
-   * Force authorization code for refresh token
-   * Android-specific parameter
+   * @deprecated Not implemented: this option has no effect on either platform.
    */
   forceCodeForRefreshToken?: boolean;
 
   /**
-   * Account name hint for sign-in
-   * Android-specific parameter
+   * @deprecated Not implemented: this option has no effect on either platform.
    */
   accountName?: string;
 
   /**
-   * Profile image size in pixels
-   * Default: 120px
+   * Size in pixels of the profile photo URL returned in `user.photo`.
+   * Default: 120
+   * @platform iOS
    */
   profileImageSize?: number;
 
   /**
-   * OpenID realm parameter
-   * Legacy parameter for specific use cases
+   * OpenID 2.0 realm, for apps migrating users from OpenID 2.0.
+   * @platform iOS
    */
   openIdRealm?: string;
 
@@ -135,6 +135,10 @@ export interface ConfigureParams {
 }
 
 export interface User {
+  /**
+   * Google's stable, unique identifier for the account (the `sub` claim of
+   * the ID token). Use this, not the email, as the key for a user.
+   */
   id: string;
   name: string | null;
   email: string;
@@ -152,12 +156,18 @@ export interface SignInResponse {
   };
 }
 
+/**
+ * No account has signed in to this app before. On Android this is returned
+ * with `credentialManagerMode: 'silent'`.
+ */
 export interface NoSavedCredentialFound {
   type: 'noSavedCredentialFound';
+  data: null;
 }
 
 export interface CancelledResponse {
   type: 'cancelled';
+  data: null;
 }
 
 export type OneTapResponse =
