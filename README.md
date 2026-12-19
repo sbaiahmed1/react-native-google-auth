@@ -792,6 +792,11 @@ import {
   mockUser,
 } from 'react-native-google-auth/jest-mock';
 
+// The mock keeps its call history between tests unless you clear it
+beforeEach(() => {
+  jest.clearAllMocks();
+});
+
 it('handles a cancelled sign-in', async () => {
   mockGoogleAuthNativeModule.signIn.mockResolvedValueOnce({
     type: 'cancelled',
