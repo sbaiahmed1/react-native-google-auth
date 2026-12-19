@@ -676,7 +676,7 @@ Check that the URL scheme in `Info.plist` is your iOS client ID in reverse order
 
 ### Expo reports that the package has no valid config plugin
 
-Version 1.4.0 fixed the plugin for Expo SDK 52 and later. Update the library, then run `npx expo prebuild` again.
+Version 1.0.0 shipped a plugin that Expo could not load. Update the library to 1.4.0 or later, then run `npx expo prebuild` again. On Expo SDK 51 or earlier, also write the plugin as `"react-native-google-auth/app.plugin.js"` in `app.json`.
 
 ## Upgrading from 1.x
 
