@@ -104,13 +104,24 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     reactApplicationContext.addActivityEventListener(authorizationResultListener)
   }
   
-  override fun onCatalystInstanceDestroy() {
-    super.onCatalystInstanceDestroy()
+  // TurboModule teardown calls invalidate(); the legacy bridge calls
+  // onCatalystInstanceDestroy(). Both end up in the same idempotent cleanup.
+  override fun invalidate() {
+    cleanUpAuthorization()
+    super.invalidate()
+  }
+
+  private fun cleanUpAuthorization() {
     reactApplicationContext.removeActivityEventListener(authorizationResultListener)
     takePendingAuthorizationPromise()?.reject(
       "AUTHORIZATION_ERROR",
       "The app was reloaded before the authorization finished"
     )
+  }
+
+  override fun onCatalystInstanceDestroy() {
+    super.onCatalystInstanceDestroy()
+    cleanUpAuthorization()
     // Remove lifecycle observer to prevent memory leaks
     try {
       ProcessLifecycleOwner.get().lifecycle.removeObserver(this)
@@ -346,6 +357,12 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       Identity.getAuthorizationClient(activity)
         .authorize(requestBuilder.build())
         .addOnSuccessListener { result ->
+          // This listener outlives the module. If the request is no longer the
+          // pending one (module destroyed, or already settled), do nothing:
+          // showing the consent screen now would discard the user's answer.
+          if (!isPendingAuthorization(promise)) {
+            return@addOnSuccessListener
+          }
           val pendingIntent = result.pendingIntent
           if (result.hasResolution() && pendingIntent != null) {
             // The user has to grant access: show Google's consent screen.
@@ -404,6 +421,12 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       promise.resolve(cancelledAuthorizationMap())
     } else {
       promise.reject("AUTHORIZATION_ERROR", "Authorization failed: " + (e.localizedMessage ?: "Unknown error"))
+    }
+  }
+
+  private fun isPendingAuthorization(promise: Promise): Boolean {
+    synchronized(authorizationLock) {
+      return pendingAuthorizationPromise === promise
     }
   }
 
