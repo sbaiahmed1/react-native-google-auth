@@ -102,6 +102,13 @@ export {
 } from './errors';
 export type { GoogleAuthErrorCode, GoogleAuthStatusCode } from './errors';
 
+// Export response type guards
+export {
+  isSuccessResponse,
+  isCancelledResponse,
+  isNoSavedCredentialFoundResponse,
+} from './guards';
+
 // Export GoogleAuthScopes enum
 export { GoogleAuthScopes };
 
