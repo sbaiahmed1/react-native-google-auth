@@ -16,6 +16,10 @@ class GoogleAuth: NSObject {
     // first one's completion handler, whose promise would then never settle.
     // Only read and written on the main queue.
     private var isInteractiveFlowActive = false
+
+    // A revoke signs out whoever is current when Google answers, so no sign-in
+    // may start while one is pending. Only read and written on the main queue.
+    private var isRevokingAccess = false
     private var profileImageSize: UInt = GoogleAuth.defaultProfileImageSize
 
     private static let defaultProfileImageSize: UInt = 120
@@ -106,6 +110,11 @@ class GoogleAuth: NSObject {
         }
 
         DispatchQueue.main.async {
+            guard !self.isRevokingAccess else {
+                reject("IN_PROGRESS", "Access is being revoked. Sign in again once revokeAccess() has settled", nil)
+                return
+            }
+
             guard let presentingViewController = self.getPresentingViewController() else {
                 reject("NO_VIEW_CONTROLLER", "No presenting view controller found", nil)
                 return
@@ -327,17 +336,28 @@ class GoogleAuth: NSObject {
 
     @objc
     func revokeAccess(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-        guard GIDSignIn.sharedInstance.currentUser != nil else {
-            reject("NOT_SIGNED_IN", "Sign in before revoking access", nil)
-            return
-        }
+        DispatchQueue.main.async {
+            guard !self.isRevokingAccess, !self.isInteractiveFlowActive else {
+                reject("IN_PROGRESS", "Another sign-in, authorization or revoke request is already in progress", nil)
+                return
+            }
 
-        // Revokes the app's access to the account and signs the user out
-        GIDSignIn.sharedInstance.disconnect { error in
-            if let error = error {
-                reject("REVOKE_ACCESS_ERROR", "Failed to revoke access: \(error.localizedDescription)", error)
-            } else {
-                resolve(nil)
+            guard GIDSignIn.sharedInstance.currentUser != nil else {
+                reject("NOT_SIGNED_IN", "Sign in before revoking access", nil)
+                return
+            }
+
+            // Revokes the app's access to the account and signs the user out
+            self.isRevokingAccess = true
+            GIDSignIn.sharedInstance.disconnect { error in
+                DispatchQueue.main.async {
+                    self.isRevokingAccess = false
+                    if let error = error {
+                        reject("REVOKE_ACCESS_ERROR", "Failed to revoke access: \(error.localizedDescription)", error)
+                    } else {
+                        resolve(nil)
+                    }
+                }
             }
         }
     }
