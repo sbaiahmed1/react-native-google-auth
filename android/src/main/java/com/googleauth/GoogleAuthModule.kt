@@ -216,6 +216,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
                   putNull("data")
                 })
               }
+            } catch (e: DeveloperConfigurationException) {
+              // Handled by the outer catch, which rejects with DEVELOPER_ERROR
+              throw e
             } catch (e: Exception) {
               Log.e("GoogleAuth", "Silent sign-in failed: " + (e.localizedMessage ?: "Unknown error"))
               withContext(Dispatchers.Main) {
@@ -792,7 +795,10 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           handleCredentialResponse(result)
         }
       } catch (e: GetCredentialCustomException) {
-        throw Exception("Developer console is not set up correctly. Please verify your OAuth 2.0 Client ID configuration in Google Cloud Console and ensure the SHA-1 fingerprint is correctly added.")
+        throw DeveloperConfigurationException(
+          "Developer console is not set up correctly. Please verify your OAuth 2.0 Client ID configuration in Google Cloud Console and ensure the SHA-1 fingerprint is correctly added.",
+          e
+        )
       } catch (e: NoCredentialException) {
         throw NoSavedCredentialException()
       }
@@ -924,20 +930,39 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   }
 
   /**
-   * Rebuild the user object from a stored ID token. Used when restoring a
-   * session, so that sessions saved by older versions (which stored the email
-   * as `id`) also get the stable `sub` identifier.
+   * Restore the user object of a saved session.
+   *
+   * The saved profile is kept, because sign-in fills it from fields the ID
+   * token does not always carry. Two things come from the stored ID token:
+   * `id` is always its `sub` claim, so sessions saved by older versions (which
+   * stored the email as `id`) get the stable identifier, and claims fill any
+   * field the saved profile lacks or that could not be read.
    */
-  private fun buildUserMapFromIdToken(idToken: String): WritableMap? {
-    val claims = decodeIdTokenPayload(idToken) ?: return null
-    val subject = claims.optNonEmptyString("sub") ?: return null
+  private fun restoreUserMap(storedProfileJson: String?, idToken: String?): WritableMap? {
+    val stored = storedProfileJson?.let {
+      try {
+        JSONObject(it)
+      } catch (e: Exception) {
+        Log.w("GoogleAuth", "Failed to parse cached user info: " + (e.localizedMessage ?: "Unknown error"))
+        null
+      }
+    }
+    val claims = idToken?.let { decodeIdTokenPayload(it) }
+    if (stored == null && claims == null) {
+      return null
+    }
+
+    fun field(key: String, claim: String): String? =
+      stored?.optNonEmptyString(key) ?: claims?.optNonEmptyString(claim)
+
+    val id = claims?.optNonEmptyString("sub") ?: stored?.optNonEmptyString("id") ?: return null
     return Arguments.createMap().apply {
-      putString("id", subject)
-      putString("name", claims.optNonEmptyString("name"))
-      putString("email", claims.optNonEmptyString("email"))
-      putString("photo", claims.optNonEmptyString("picture"))
-      putString("familyName", claims.optNonEmptyString("family_name"))
-      putString("givenName", claims.optNonEmptyString("given_name"))
+      putString("id", id)
+      putString("name", field("name", "name"))
+      putString("email", field("email", "email"))
+      putString("photo", field("photo", "picture"))
+      putString("familyName", field("familyName", "family_name"))
+      putString("givenName", field("givenName", "given_name"))
     }
   }
 
@@ -1012,22 +1037,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         cachedAccessToken = securePrefs.getString(PREF_ACCESS_TOKEN, null)
         tokenExpiresAt = securePrefs.getLong(PREF_TOKEN_EXPIRES_AT, 0).takeIf { it > 0 }
         
-        // Prefer the ID token: it always carries the stable `sub` id, also for
-        // sessions stored by older versions. Fall back to the stored profile.
-        val userInfoJson = securePrefs.getString(PREF_USER_INFO, null)
-        cachedUserInfo = cachedIdToken?.let { buildUserMapFromIdToken(it) } ?: userInfoJson?.let {
-          try {
-            val jsonObject = JSONObject(it)
-            Arguments.createMap().apply {
-              for (key in USER_FIELDS) {
-                putString(key, jsonObject.optNonEmptyString(key))
-              }
-            }
-          } catch (e: Exception) {
-            Log.w("GoogleAuth", "Failed to parse cached user info: " + (e.localizedMessage ?: "Unknown error"))
-            null
-          }
-        }
+        cachedUserInfo = restoreUserMap(securePrefs.getString(PREF_USER_INFO, null), cachedIdToken)
         
         Log.d("GoogleAuth", "Credentials loaded from secure storage")
         return@synchronized cachedIdToken != null
