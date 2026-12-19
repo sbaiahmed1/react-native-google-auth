@@ -37,6 +37,10 @@ const BUTTON_THEMES = ['light', 'dark', 'neutral'] as const;
 const BUTTON_SHAPES = ['rectangular', 'pill'] as const;
 const MAX_LOG_ENTRIES = 6;
 
+// isTokenExpired() and expiresAt describe the access token on iOS, and the ID
+// token on Android, where sign-in returns no access token.
+const EXPIRING_TOKEN = Platform.OS === 'ios' ? 'Access token' : 'ID token';
+
 const describeError = (error: unknown): string => {
   if (error && typeof error === 'object') {
     const { code, message } = error as { code?: string; message?: string };
@@ -195,10 +199,24 @@ function Example() {
         : `Signed in as ${response.data.user.email}`;
     });
 
+  /**
+   * Getting or refreshing tokens can sign in another account on Android, when
+   * the user picks one in the sheet. Show that account, and drop the grants
+   * of the previous one.
+   */
+  const followSessionUser = async () => {
+    const current = await GoogleAuth.getCurrentUser();
+    if (current && current.id !== user?.id) {
+      setUser(current);
+      setGrantedScopes(null);
+    }
+  };
+
   const getTokens = () =>
     run('Get tokens', async () => {
       const result = await GoogleAuth.getTokens();
       setTokens(result);
+      await followSessionUser();
       return `ID token ${shorten(result.idToken)}`;
     });
 
@@ -207,6 +225,7 @@ function Example() {
       const result = await GoogleAuth.refreshTokens();
       setTokens(result);
       setTokenExpired(false);
+      await followSessionUser();
       return `ID token ${shorten(result.idToken)}`;
     });
 
@@ -214,7 +233,9 @@ function Example() {
     run('Check token expiration', async () => {
       const expired = await GoogleAuth.isTokenExpired();
       setTokenExpired(expired);
-      return expired ? 'The token has expired' : 'The token is still valid';
+      return expired
+        ? `The ${EXPIRING_TOKEN.toLowerCase()} has expired`
+        : `The ${EXPIRING_TOKEN.toLowerCase()} is still valid`;
     });
 
   const requestDriveAccess = () =>
@@ -388,13 +409,19 @@ function Example() {
                   </Text>
                 </View>
               </View>
-              <Field palette={palette} label="User ID" value={user.id} mono />
+              <Field
+                palette={palette}
+                label="User ID"
+                value={user.id}
+                mono
+                maxLines={1}
+              />
             </Card>
 
             <Card
               palette={palette}
               title="Tokens"
-              subtitle="ID token for your backend, and its expiration"
+              subtitle={`Tokens for your backend. The status below is the ${EXPIRING_TOKEN.toLowerCase()}'s`}
             >
               <View style={styles.chipRow}>
                 <Chip
@@ -422,18 +449,21 @@ function Example() {
                     label="ID token"
                     value={shorten(tokens.idToken)}
                     mono
+                    maxLines={1}
                   />
                   <Field
                     palette={palette}
                     label="Access token"
                     value={shorten(tokens.accessToken)}
                     mono
+                    maxLines={1}
                   />
                   {tokens.expiresAt ? (
                     <Field
                       palette={palette}
-                      label="Expires"
+                      label={`${EXPIRING_TOKEN} expires`}
                       value={new Date(tokens.expiresAt).toLocaleString()}
+                      maxLines={1}
                     />
                   ) : null}
                 </>

@@ -136,11 +136,14 @@ export function Field({
   label,
   value,
   mono,
+  maxLines,
 }: {
   palette: Palette;
   label: string;
   value: string;
   mono?: boolean;
+  /** Longest height in lines. Leave it out to show the whole value. */
+  maxLines?: number;
 }) {
   return (
     <View style={styles.field}>
@@ -149,7 +152,7 @@ export function Field({
       </Text>
       <Text
         selectable
-        numberOfLines={mono ? 2 : 1}
+        numberOfLines={maxLines}
         style={[
           styles.fieldValue,
           { color: palette.text },

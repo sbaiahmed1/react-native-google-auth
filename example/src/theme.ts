@@ -23,11 +23,13 @@ const light: Palette = {
   border: '#E3E7EE',
   text: '#14181F',
   textMuted: '#5E6878',
-  accent: '#1A73E8',
+  // Chip text sits on the matching soft color: each pair keeps a contrast
+  // ratio above 4.5:1
+  accent: '#0B57D0',
   accentSoft: '#E8F0FE',
   success: '#137333',
   successSoft: '#E6F4EA',
-  warning: '#B06000',
+  warning: '#8F4E00',
   warningSoft: '#FEF7E0',
   danger: '#C5221F',
   dangerSoft: '#FCE8E6',
