@@ -33,6 +33,21 @@ export const ANDROID_GENERATED_MARKER_RESOURCE =
   'google_auth_web_client_id_generated';
 export const IOS_GENERATED_MARKER_KEY = 'GoogleAuthGeneratedServerClientID';
 
+/**
+ * Name of the Android string resource the native module reads the client ID
+ * of the browser sign-in from. Keep in sync with GoogleAuthModule.kt.
+ */
+export const ANDROID_BROWSER_CLIENT_ID_RESOURCE =
+  'google_auth_browser_client_id';
+export const ANDROID_BROWSER_GENERATED_MARKER_RESOURCE =
+  'google_auth_browser_client_id_generated';
+
+/** The activity of the library that receives the redirect of a browser sign-in. */
+export const ANDROID_BROWSER_REDIRECT_ACTIVITY =
+  'com.googleauth.BrowserRedirectActivity';
+/** Marks the activity entry this plugin wrote, so that it can remove it later. */
+export const ANDROID_BROWSER_GENERATED_META = 'com.googleauth.generated';
+
 export type Options = {
   /** iOS OAuth client ID. Auto-detected from GoogleService-Info.plist if omitted. */
   iosClientId?: string;
@@ -48,6 +63,13 @@ export type Options = {
    * option is not written to the native project; use `webClientId` instead.
    */
   androidClientId?: string;
+  /**
+   * Android OAuth client ID, with "Custom URI scheme" enabled in the Google
+   * Cloud console. Turns on signing in through the browser on Android devices
+   * without Google Play services: the plugin writes the client ID and
+   * registers its redirect scheme.
+   */
+  androidBrowserClientId?: string;
   /** iOS URL scheme. Defaults to the reversed iOS client ID. */
   iosUrlScheme?: string;
   /** Path to google-services.json, relative to the project root. */
@@ -67,11 +89,17 @@ type ResolvedConfig = {
 };
 
 function validateOptions(options: Options) {
-  for (const key of ['iosClientId', 'webClientId'] as const) {
+  for (const key of [
+    'iosClientId',
+    'webClientId',
+    'androidBrowserClientId',
+  ] as const) {
     const value = options[key];
     if (value != null && !String(value).endsWith(CLIENT_ID_SUFFIX)) {
       throw new Error(
-        `${PLUGIN_NAME} config plugin: \`${key}\` must end with "${CLIENT_ID_SUFFIX}", got ${JSON.stringify(value)}`
+        `${PLUGIN_NAME} config plugin: \`${key}\` must end with "${CLIENT_ID_SUFFIX}", got ${JSON.stringify(
+          value
+        )}`
       );
     }
   }
@@ -308,20 +336,47 @@ type StringsXml = AndroidConfig.Resources.ResourceXML;
 export const updateAndroidWebClientId = (
   strings: StringsXml,
   webClientId: string | undefined
+): { strings: StringsXml; missing: boolean } =>
+  updateGeneratedString(
+    strings,
+    ANDROID_WEB_CLIENT_ID_RESOURCE,
+    ANDROID_GENERATED_MARKER_RESOURCE,
+    webClientId
+  );
+
+/**
+ * Set or clean up the client ID of the browser sign-in in strings.xml, with
+ * the same rules as the web client ID.
+ */
+export const updateAndroidBrowserClientId = (
+  strings: StringsXml,
+  browserClientId: string | undefined
+): StringsXml =>
+  updateGeneratedString(
+    strings,
+    ANDROID_BROWSER_CLIENT_ID_RESOURCE,
+    ANDROID_BROWSER_GENERATED_MARKER_RESOURCE,
+    browserClientId
+  ).strings;
+
+const updateGeneratedString = (
+  strings: StringsXml,
+  resource: string,
+  marker: string,
+  value: string | undefined
 ): { strings: StringsXml; missing: boolean } => {
   const findString = (name: string) =>
     strings.resources?.string?.find((item) => item.$?.name === name)?._;
 
-  if (webClientId) {
+  if (value) {
     return {
       strings: AndroidConfig.Strings.setStringItem(
-        [ANDROID_WEB_CLIENT_ID_RESOURCE, ANDROID_GENERATED_MARKER_RESOURCE].map(
-          (name) =>
-            AndroidConfig.Resources.buildResourceItem({
-              name,
-              value: webClientId,
-              translatable: false,
-            })
+        [resource, marker].map((name) =>
+          AndroidConfig.Resources.buildResourceItem({
+            name,
+            value,
+            translatable: false,
+          })
         ),
         strings
       ),
@@ -329,20 +384,14 @@ export const updateAndroidWebClientId = (
     };
   }
 
-  const existing = findString(ANDROID_WEB_CLIENT_ID_RESOURCE);
-  const generated = findString(ANDROID_GENERATED_MARKER_RESOURCE);
+  const existing = findString(resource);
+  const generated = findString(marker);
   let result = strings;
   if (generated != null) {
     if (existing === generated) {
-      result = AndroidConfig.Strings.removeStringItem(
-        ANDROID_WEB_CLIENT_ID_RESOURCE,
-        result
-      );
+      result = AndroidConfig.Strings.removeStringItem(resource, result);
     }
-    result = AndroidConfig.Strings.removeStringItem(
-      ANDROID_GENERATED_MARKER_RESOURCE,
-      result
-    );
+    result = AndroidConfig.Strings.removeStringItem(marker, result);
   }
   return {
     strings: result,
@@ -368,7 +417,10 @@ const withGoogleAuthAndroidStrings: ConfigPlugin<Options> = (
       androidConfig.modResults,
       resolved.webClientId
     );
-    androidConfig.modResults = strings;
+    androidConfig.modResults = updateAndroidBrowserClientId(
+      strings,
+      options.androidBrowserClientId
+    );
     if (missing) {
       WarningAggregator.addWarningAndroid(
         PLUGIN_NAME,
@@ -381,12 +433,85 @@ const withGoogleAuthAndroidStrings: ConfigPlugin<Options> = (
   });
 };
 
+type ManifestApplication = AndroidConfig.Manifest.ManifestApplication;
+
 /**
- * Android: make sure the INTERNET permission is present.
+ * Register, update or remove the redirect scheme of the browser sign-in on
+ * the library's redirect activity. An entry this plugin did not write is left
+ * alone.
  */
-const withGoogleAuthAndroidManifest: ConfigPlugin = (config) => {
+export const updateBrowserRedirectActivity = (
+  application: ManifestApplication,
+  browserClientId: string | undefined
+): ManifestApplication => {
+  const isGenerated = (activity: any) =>
+    activity.$?.['android:name'] === ANDROID_BROWSER_REDIRECT_ACTIVITY &&
+    (activity['meta-data'] ?? []).some(
+      (item: any) => item.$?.['android:name'] === ANDROID_BROWSER_GENERATED_META
+    );
+
+  const activities: any[] = (application.activity ?? []).filter(
+    (activity) => !isGenerated(activity)
+  );
+  const writtenByHand = activities.some(
+    (activity) =>
+      activity.$?.['android:name'] === ANDROID_BROWSER_REDIRECT_ACTIVITY
+  );
+
+  if (browserClientId && !writtenByHand) {
+    activities.push({
+      '$': {
+        'android:name': ANDROID_BROWSER_REDIRECT_ACTIVITY,
+        'android:exported': 'true',
+      },
+      'meta-data': [
+        {
+          $: {
+            'android:name': ANDROID_BROWSER_GENERATED_META,
+            'android:value': 'true',
+          },
+        },
+      ],
+      'intent-filter': [
+        {
+          action: [{ $: { 'android:name': 'android.intent.action.VIEW' } }],
+          category: [
+            { $: { 'android:name': 'android.intent.category.DEFAULT' } },
+            { $: { 'android:name': 'android.intent.category.BROWSABLE' } },
+          ],
+          data: [
+            {
+              $: {
+                'android:scheme': getUrlSchemeFromClientId(browserClientId),
+              },
+            },
+          ],
+        },
+      ],
+    });
+  }
+
+  application.activity = activities;
+  return application;
+};
+
+/**
+ * Android: make sure the INTERNET permission is present, and register the
+ * redirect scheme of the browser sign-in.
+ */
+const withGoogleAuthAndroidManifest: ConfigPlugin<Options> = (
+  config,
+  options
+) => {
   return withAndroidManifest(config, (androidConfig) => {
     const manifest = androidConfig.modResults.manifest;
+    const application = manifest.application?.[0];
+    if (application) {
+      updateBrowserRedirectActivity(
+        application,
+        options.androidBrowserClientId
+      );
+    }
     const permissions = manifest['uses-permission'] || [];
     const hasInternet = permissions.some(
       (permission) =>
@@ -475,7 +600,9 @@ export const addModularHeadersToPodfile = (
       (pod) => `${indent}pod '${pod}', :modular_headers => true`
     ),
   ];
-  return `${podfile.slice(0, target.end)}\n${lines.join('\n')}${podfile.slice(target.end)}`;
+  return `${podfile.slice(0, target.end)}\n${lines.join('\n')}${podfile.slice(
+    target.end
+  )}`;
 };
 
 // A target that links the React Native modules is the app target: that is
@@ -579,7 +706,7 @@ const withGoogleAuth: ConfigPlugin<Options | void> = (config, props) => {
   config = withGoogleAuthIOS(config, options);
   config = withGoogleSignInModularHeaders(config);
   config = withGoogleAuthAndroidStrings(config, options);
-  config = withGoogleAuthAndroidManifest(config);
+  config = withGoogleAuthAndroidManifest(config, options);
   config = withGoogleServicesJsonCopy(config, options);
   return config;
 };

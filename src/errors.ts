@@ -36,6 +36,8 @@ export const GoogleAuthErrorCodes = {
   // Platform-specific errors
   NO_ACTIVITY: 'NO_ACTIVITY', // Android
   NO_VIEW_CONTROLLER: 'NO_VIEW_CONTROLLER', // iOS
+  // No browser could open the sign-in page (Android browser sign-in)
+  NO_BROWSER: 'NO_BROWSER',
 
   // Token errors
   TOKEN_ERROR: 'TOKEN_ERROR',
@@ -172,6 +174,8 @@ export function mapNativeErrorCode(nativeCode: string): GoogleAuthErrorCode {
       return GoogleAuthErrorCodes.NO_ACTIVITY;
     case 'NO_VIEW_CONTROLLER':
       return GoogleAuthErrorCodes.NO_VIEW_CONTROLLER;
+    case 'NO_BROWSER':
+      return GoogleAuthErrorCodes.NO_BROWSER;
 
     // Sign-in errors
     case 'DEVELOPER_ERROR':
