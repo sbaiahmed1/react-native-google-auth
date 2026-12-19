@@ -216,6 +216,8 @@ function Example() {
     run('Get tokens', async () => {
       const result = await GoogleAuth.getTokens();
       setTokens(result);
+      // Getting tokens can refresh them, or switch accounts
+      setTokenExpired(await GoogleAuth.isTokenExpired());
       await followSessionUser();
       return `ID token ${shorten(result.idToken)}`;
     });
