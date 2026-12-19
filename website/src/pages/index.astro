@@ -1,0 +1,16 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Hero from '../components/Hero.astro';
+import HowItSignsIn from '../components/HowItSignsIn.astro';
+import { SITE_DESCRIPTION } from '../lib/llms';
+---
+
+<BaseLayout
+  title="react-native-google-auth"
+  description={SITE_DESCRIPTION}
+>
+  <div data-pagefind-body>
+    <Hero />
+    <HowItSignsIn />
+  </div>
+</BaseLayout>

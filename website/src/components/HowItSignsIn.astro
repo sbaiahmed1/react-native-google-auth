@@ -1,0 +1,75 @@
+---
+import { withBase } from '../lib/paths';
+
+const ROWS = [
+  {
+    platform: 'Android',
+    how: 'Signs in with Credential Manager, and asks for access to Google APIs with the authorization service of Google Play services.',
+    versions: 'Runs on Android 7.0 (API 24) and later, on devices with Google Play services.',
+  },
+  {
+    platform: 'iOS',
+    how: 'Signs in with the Google Sign-In library, which also restores a session and asks for access to Google APIs.',
+    versions: 'Runs on the iOS versions your React Native version supports, which is iOS 15.1 and later with React Native 0.81.',
+  },
+];
+
+const FEATURES = [
+  { title: 'Every sign-in step', text: 'Restore a session when the app starts, offer the accounts on the device, or show the sign-in dialog.' },
+  { title: 'Tokens for your backend', text: 'An ID token at sign-in, and access tokens for Google APIs such as Drive or Calendar.' },
+  { title: 'Nonce and domain restriction', text: 'A nonce for Supabase and Firebase, and a Google Workspace domain filter.' },
+  { title: 'Sign-out and revocation', text: 'Forget the session on the device, or remove the access the user gave to your app.' },
+  { title: 'A Sign in with Google button', text: 'Light, dark and neutral themes that follow the branding guidelines of Google.' },
+  { title: 'Expo plugin and Jest mock', text: 'The plugin writes the native settings, and the mock lets your tests run without the native module.' },
+];
+---
+
+<section aria-labelledby="features" class="mx-auto max-w-6xl px-5 pt-16 sm:px-8">
+  <h2 id="features" class="font-display text-[clamp(32px,4vw,48px)] leading-none font-extrabold tracking-[-0.035em] text-ink">
+    What it does
+  </h2>
+  <ul class="mt-8 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3" data-features>
+    {
+      FEATURES.map((feature) => (
+        <li class="rounded-[24px] bg-surface-1 p-6">
+          <h3 class="font-display text-[19px] leading-tight font-bold tracking-tight text-ink">{feature.title}</h3>
+          <p class="mt-2 text-[15px] leading-[1.55] text-ink-2">{feature.text}</p>
+        </li>
+      ))
+    }
+  </ul>
+</section>
+
+<section aria-labelledby="how-it-signs-in" class="mx-auto max-w-6xl px-5 py-16 sm:px-8">
+  <h2 id="how-it-signs-in" class="font-display text-[clamp(32px,4vw,48px)] leading-none font-extrabold tracking-[-0.035em] text-ink">
+    How it signs in
+  </h2>
+  <p class="mt-4 max-w-[60ch] text-[17px] leading-[1.5] text-pretty text-ink-2">
+    Each platform uses the sign-in that Google provides for it, behind one API.
+  </p>
+  <div class="mt-8 overflow-x-auto rounded-[24px] bg-surface-1">
+    <table data-table="how-it-signs-in" role="table" class="w-full border-collapse text-left text-[15px] leading-[1.5] max-sm:block sm:min-w-[640px]">
+      <thead class="max-sm:hidden" role="rowgroup">
+        <tr class="text-ink-2" role="row">
+          <th scope="col" role="columnheader" class="w-[16%] p-5 font-medium">Platform</th>
+          <th scope="col" role="columnheader" class="w-[46%] p-5 font-medium">How it signs in</th>
+          <th scope="col" role="columnheader" class="p-5 font-medium">Versions</th>
+        </tr>
+      </thead>
+      <tbody class="max-sm:block" role="rowgroup">
+        {
+          ROWS.map((row) => (
+            <tr role="row" class="border-t border-surface-2 max-sm:block max-sm:px-5 max-sm:py-4 max-sm:first:border-t-0">
+              <th scope="row" role="rowheader" class="p-5 align-top font-semibold text-ink max-sm:block max-sm:p-0">{row.platform}</th>
+              <td role="cell" data-label="How it signs in" class="p-5 align-top text-ink max-sm:block max-sm:p-0 max-sm:pt-2 max-sm:before:block max-sm:before:text-[13px] max-sm:before:font-medium max-sm:before:text-ink-2 max-sm:before:content-[attr(data-label)]">{row.how}</td>
+              <td role="cell" data-label="Versions" class="p-5 align-top text-ink-2 max-sm:block max-sm:p-0 max-sm:pt-2 max-sm:before:block max-sm:before:text-[13px] max-sm:before:font-medium max-sm:before:text-ink-2 max-sm:before:content-[attr(data-label)]">{row.versions}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+  <p class="mt-6 text-[15px] leading-[1.5] text-ink-2">
+    Coming from 1.x? Read the <a href={withBase('/docs/migration')} class="font-semibold text-ink underline underline-offset-4">migration guide</a>.
+  </p>
+</section>

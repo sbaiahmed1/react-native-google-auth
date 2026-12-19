@@ -1,0 +1,56 @@
+---
+title: Sign in
+description: Sign a user in, and read the three results a sign-in can have.
+group: Guides
+order: 1
+---
+
+import FactTable from '../../components/FactTable.astro';
+import { resultRows, userFields } from '../props-data/api';
+
+`signIn()` restores the previous session when there is one, and shows the sign-in dialog of Google otherwise.
+
+## Call signIn
+
+```tsx
+import {
+  GoogleAuth,
+  isCancelledResponse,
+  isSuccessResponse,
+} from 'react-native-google-auth';
+
+const response = await GoogleAuth.signIn();
+
+if (isSuccessResponse(response)) {
+  const { idToken, user } = response.data;
+  // Send idToken to your backend
+} else if (isCancelledResponse(response)) {
+  // The user closed the dialog
+}
+```
+
+## The three results
+
+A sign-in resolves with one of three results. It rejects only on an error, such as a wrong setup.
+
+<FactTable head={['Result type', 'Meaning', 'data']} rows={resultRows} />
+
+The type guards `isSuccessResponse`, `isCancelledResponse` and `isNoSavedCredentialFoundResponse` test for each result and narrow the type in TypeScript.
+
+## The user
+
+`response.data.user` has the profile of the account:
+
+<FactTable head={['Field', 'Type', 'Description']} rows={userFields} />
+
+`user.id` is the stable identifier Google gives the account. Use it, and not the email address, as the key of a user.
+
+## Change what signIn does
+
+The `credentialManagerMode` option of `configure()` sets what `signIn()` does:
+
+- `'auto'` restores a session or shows the dialog. This is the default.
+- `'silent'` only restores a session. iOS shows nothing, and Android can show a sheet with the accounts that already signed in.
+- `'interactive'` always shows the dialog.
+
+To choose the step at each call, use the methods in [Choose each sign-in step](/react-native-google-auth/docs/sign-in-steps).

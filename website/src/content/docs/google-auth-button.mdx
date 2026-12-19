@@ -1,0 +1,48 @@
+---
+title: GoogleAuthButton
+description: A Sign in with Google button that follows the branding guidelines of Google.
+group: Components
+order: 1
+platforms: ['iOS', 'Android']
+---
+
+import PropsTable from '../../components/PropsTable.astro';
+import { buttonProps } from '../props-data/api';
+
+`GoogleAuthButton` draws a button that follows the [branding guidelines](https://developers.google.com/identity/branding-guidelines) of Google. It only draws the button, so call a sign-in method in `onPress`.
+
+## Usage
+
+```tsx
+import { GoogleAuth, GoogleAuthButton } from 'react-native-google-auth';
+
+export function SignInButton() {
+  return <GoogleAuthButton onPress={() => GoogleAuth.presentSignIn()} />;
+}
+```
+
+A dark, round button with another label:
+
+```tsx
+<GoogleAuthButton
+  theme="dark"
+  shape="pill"
+  label="Continue with Google"
+  onPress={() => GoogleAuth.presentSignIn()}
+/>
+```
+
+## Props
+
+The button also takes the props of `Pressable`, such as `onPress` and `disabled`.
+
+<PropsTable rows={buttonProps} />
+
+## Label and font
+
+- Translate `label` to the language of your app. The guidelines allow "Sign in with Google", "Sign up with Google" and "Continue with Google".
+- The guidelines ask for the Google Sans Medium font, which the library doesn't include. The label uses the system font at weight 500. If your app ships Google Sans, pass it in `textStyle`.
+
+## Size
+
+The button is 40 high on Android and 44 high on iOS, and as wide as its content. Pass a `style` to place it or to give it a width. In a narrow button, a long label is cut with an ellipsis.

@@ -1,0 +1,68 @@
+---
+title: React Native CLI
+description: Set up the iOS and Android projects of a React Native CLI app.
+group: Get started
+order: 4
+---
+
+A React Native CLI project needs a few settings in its iOS and Android projects.
+
+## iOS
+
+1. Add these two lines inside your app target in `ios/Podfile`, unless your Podfile uses `use_frameworks!`. They let CocoaPods install Google Sign-In in a project that builds pods as static libraries, which is the React Native default.
+
+   ```ruby
+   target 'YourApp' do
+     pod 'GoogleUtilities', :modular_headers => true
+     pod 'RecaptchaInterop', :modular_headers => true
+     # ...
+   end
+   ```
+
+1. Install the pods:
+
+   ```bash
+   cd ios && pod install
+   ```
+
+1. Add your iOS client ID and its URL scheme to `ios/YourApp/Info.plist`. The URL scheme is the client ID with its parts in reverse order.
+
+   ```xml
+   <key>GIDClientID</key>
+   <string>YOUR_IOS_CLIENT_ID.apps.googleusercontent.com</string>
+   <key>CFBundleURLTypes</key>
+   <array>
+     <dict>
+       <key>CFBundleURLSchemes</key>
+       <array>
+         <string>com.googleusercontent.apps.YOUR_IOS_CLIENT_ID</string>
+       </array>
+     </dict>
+   </array>
+   ```
+
+1. Pass the URL that Google opens back to Google Sign-In, in `AppDelegate.swift`:
+
+   ```swift
+   import GoogleSignIn
+
+   func application(
+     _ app: UIApplication,
+     open url: URL,
+     options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+   ) -> Bool {
+     return GIDSignIn.sharedInstance.handle(url)
+   }
+   ```
+
+   If your app has a scene delegate, do the same in `scene(_:openURLContexts:)`.
+
+## Android
+
+Add your web client ID to `android/app/src/main/res/values/strings.xml`:
+
+```xml
+<string name="google_auth_web_client_id" translatable="false">YOUR_WEB_CLIENT_ID.apps.googleusercontent.com</string>
+```
+
+If your app already applies the Google Services Gradle plugin with a `google-services.json`, skip this step. The library reads the web client ID that the Gradle plugin generates.

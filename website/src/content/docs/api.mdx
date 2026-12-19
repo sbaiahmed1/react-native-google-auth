@@ -1,0 +1,72 @@
+---
+title: API reference
+description: Every method, option, result, error code and type of the library, on one page.
+group: Reference
+order: 1
+---
+
+import FactTable from '../../components/FactTable.astro';
+import PropsTable from '../../components/PropsTable.astro';
+import {
+  authorizationParams,
+  buttonProps,
+  configureOptions,
+  errorRows,
+  methodRows,
+  resultRows,
+  signInOptions,
+  typeRows,
+  userFields,
+} from '../props-data/api';
+
+This page lists the whole API. The guides have examples and platform notes.
+
+## Methods
+
+Every method is on the `GoogleAuth` object and returns a promise.
+
+<FactTable head={['Method', 'Description']} rows={methodRows} />
+
+## Sign-in options
+
+The sign-in methods take one option.
+
+<PropsTable rows={signInOptions} />
+
+## Authorization parameters
+
+`requestAuthorization()` takes these parameters.
+
+<PropsTable rows={authorizationParams} />
+
+## Configuration options
+
+Every option of `configure()` is optional.
+
+<PropsTable rows={configureOptions} />
+
+The options `offlineAccess`, `forceCodeForRefreshToken` and `accountName` are deprecated and have no effect.
+
+## Sign-in results
+
+<FactTable head={['Result type', 'Meaning', 'data']} rows={resultRows} />
+
+## The user object
+
+<FactTable head={['Field', 'Type', 'Description']} rows={userFields} />
+
+## Button props
+
+<PropsTable rows={buttonProps} />
+
+## Error codes
+
+`GoogleAuthErrorCodes` lists every code. These are the ones you are most likely to handle.
+
+<FactTable head={['Code', 'Meaning']} rows={errorRows} />
+
+## Types and helpers
+
+The library exports these TypeScript types and helper functions.
+
+<FactTable head={['Export', 'Description']} rows={typeRows} />

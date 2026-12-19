@@ -1,0 +1,26 @@
+---
+title: Sign out and revoke access
+description: Forget the session on the device, or remove the access the user gave to your app.
+group: Guides
+order: 7
+---
+
+The library has two ways to end a session. They differ in what the user sees at the next sign-in.
+
+## Sign out
+
+```tsx
+await GoogleAuth.signOut();
+```
+
+`signOut()` forgets the session on the device. The user can sign in again without a new consent screen.
+
+## Revoke access
+
+```tsx
+await GoogleAuth.revokeAccess();
+```
+
+`revokeAccess()` removes the access the user gave to your app, and signs the user out. Google asks for consent again at the next sign-in. Call it when a user deletes their account.
+
+It rejects with `NOT_SIGNED_IN` when no user is signed in, and with `REVOKE_ACCESS_ERROR` when the revoke fails.

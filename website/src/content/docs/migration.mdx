@@ -1,0 +1,46 @@
+---
+title: Migrating from 1.x
+description: What changes in version 2, and what to change in your app.
+group: Reference
+order: 4
+---
+
+Version 2 changes four things that can affect your app.
+
+## user.id on Android
+
+`user.id` was the email address on Android. It is now the stable identifier Google gives the account, as on iOS.
+
+If you stored `user.id` as a key, match existing users by email once, and store the new value.
+
+## Google Sign-In 9 on iOS
+
+The library now uses Google Sign-In 9 or later on iOS. A React Native CLI project must add two lines to its Podfile, as the [iOS setup](/react-native-google-auth/docs/react-native-cli#ios) shows. The Expo config plugin adds them.
+
+## Results and errors
+
+- A cancelled sign-in and a missing credential now have `data: null`.
+- A wrong OAuth setup on Android rejects with `DEVELOPER_ERROR`.
+- `configure()` rejects on iOS when the configuration isn't valid. It used to resolve.
+
+## Server auth code
+
+The `offlineAccess` option of `configure()` has no effect. Ask for a server auth code with `requestAuthorization()`:
+
+```tsx
+const result = await GoogleAuth.requestAuthorization({
+  scopes: [GoogleAuthScopes.DRIVE_READONLY],
+  offlineAccess: true,
+});
+```
+
+## What is new
+
+Version 2 also adds these, which need no change in existing code:
+
+- [`signInSilently()`, `createAccount()`, `presentSignIn()` and `hasPreviousSignIn()`](/react-native-google-auth/docs/sign-in-steps)
+- [`requestAuthorization()`](/react-native-google-auth/docs/google-apis), which returns access tokens on Android too
+- [`revokeAccess()`](/react-native-google-auth/docs/sign-out)
+- [A nonce](/react-native-google-auth/docs/nonce) for every sign-in method
+- [`GoogleAuthButton`](/react-native-google-auth/docs/google-auth-button)
+- [A Jest mock](/react-native-google-auth/docs/testing)

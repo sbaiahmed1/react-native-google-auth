@@ -1,0 +1,65 @@
+---
+title: Expo
+description: Set up an Expo project with the config plugin.
+group: Get started
+order: 3
+---
+
+The config plugin writes the native settings during prebuild. The library doesn't run in Expo Go, so use a development build.
+
+## Add the plugin
+
+Add the plugin to `app.json` with your client IDs:
+
+```json
+{
+  "expo": {
+    "ios": { "bundleIdentifier": "com.yourcompany.yourapp" },
+    "android": { "package": "com.yourcompany.yourapp" },
+    "plugins": [
+      [
+        "react-native-google-auth",
+        {
+          "iosClientId": "YOUR_IOS_CLIENT_ID.apps.googleusercontent.com",
+          "webClientId": "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com"
+        }
+      ]
+    ]
+  }
+}
+```
+
+The bundle identifier and the package name must be the ones you gave to the [client IDs](/react-native-google-auth/docs/client-ids).
+
+## Build the app
+
+Create a development build:
+
+```bash
+npx expo run:android
+npx expo run:ios
+```
+
+With EAS:
+
+```bash
+eas build --profile development
+```
+
+Run `npx expo prebuild` again after you change the plugin options. The plugin prints a warning during prebuild when it doesn't find a client ID.
+
+## Use Firebase files
+
+With Firebase files, the plugin doesn't need options. Put `google-services.json` and `GoogleService-Info.plist` in the project root, or set `android.googleServicesFile` and `ios.googleServicesFile`, and write the plugin without options:
+
+```json
+{
+  "expo": {
+    "plugins": ["react-native-google-auth"]
+  }
+}
+```
+
+The plugin gives iOS a web client ID only when you pass `webClientId` in its options. Pass it there, or to `configure()`, when your backend verifies iOS ID tokens against the web client ID, or when you call `requestAuthorization()` with `offlineAccess` on iOS.
+
+The [config plugin reference](/react-native-google-auth/docs/expo-plugin) lists every option and every native setting the plugin writes.

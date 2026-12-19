@@ -1,0 +1,47 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { withBase } from '../lib/paths';
+---
+
+<BaseLayout title="Page not found" description="There is no page at this address." index={false}>
+  <section class="lost mx-auto max-w-6xl px-5 pt-10 sm:px-8 lg:pt-16">
+    <div class="stage" aria-hidden="true">
+      <span class="digits">404</span>
+    </div>
+    <h1 class="mt-8 font-display text-[clamp(32px,5vw,56px)] leading-none font-extrabold tracking-[-0.04em] text-balance text-ink">
+      Page not found
+    </h1>
+    <p class="mt-4 max-w-[44ch] text-[17px] leading-[1.5] text-pretty text-ink-2">
+      There is no page at this address. It may have moved, or the link has a typo.
+    </p>
+    <div class="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2">
+      <a
+        href={withBase('/docs/')}
+        class="inline-flex min-h-12 items-center rounded-full bg-pill px-6 text-[16px] font-semibold text-pill-ink transition-opacity select-none hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+      >
+        Read the docs
+      </a>
+      <a href={withBase('/')} class="inline-flex min-h-12 items-center text-[16px] font-semibold text-ink underline-offset-4 hover:underline">Home page</a>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .stage {
+    overflow: hidden;
+    border-radius: 32px;
+    background: linear-gradient(120deg, var(--color-tint-sky), var(--color-tint-mint) 38%, var(--color-tint-sun) 68%, var(--color-tint-pink));
+    user-select: none;
+  }
+  .digits {
+    display: block;
+    padding: 0.16em 0 0.2em;
+    font-family: var(--font-display);
+    font-size: clamp(150px, min(33vw, 34vh), 360px);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.05em;
+    text-align: center;
+    color: #121316;
+  }
+</style>

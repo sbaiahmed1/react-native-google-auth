@@ -1,0 +1,39 @@
+---
+title: Config plugin
+description: The options of the Expo config plugin, and the native settings it writes.
+group: Reference
+order: 2
+---
+
+import PropsTable from '../../components/PropsTable.astro';
+import { pluginOptions } from '../props-data/api';
+
+The Expo config plugin writes the native settings of the library during prebuild.
+
+## Options
+
+Every option is optional. Without options, the plugin reads the client IDs from your Firebase files.
+
+<PropsTable rows={pluginOptions} />
+
+## Where the client IDs come from
+
+The plugin looks for each client ID in this order:
+
+1. The plugin options.
+1. The files set in `ios.googleServicesFile` and `android.googleServicesFile`.
+1. `GoogleService-Info.plist` and `google-services.json` in the project root.
+
+## What the plugin writes on iOS
+
+- `GIDClientID` in `Info.plist`, with the iOS client ID.
+- `GIDServerClientID` in `Info.plist`, with the web client ID, only when you pass `webClientId` to the plugin. It becomes the audience of the ID token on iOS. Without it, the audience is the iOS client ID.
+- The URL scheme of the iOS client ID in `Info.plist`.
+- Two lines in the app target of `ios/Podfile`, which let CocoaPods install Google Sign-In in a project that builds pods as static libraries.
+
+When you remove `webClientId` from the plugin options, the next prebuild removes the `GIDServerClientID` it wrote. A value you set yourself is left alone.
+
+## What the plugin writes on Android
+
+- The web client ID in `res/values/strings.xml`, as `google_auth_web_client_id`. The library uses it when you call `configure()` without a client ID.
+- A copy of `google-services.json` in `android/app`, for projects that apply the Google Services Gradle plugin themselves.

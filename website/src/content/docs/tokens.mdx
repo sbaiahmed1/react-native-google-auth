@@ -1,0 +1,36 @@
+---
+title: Read the user and the tokens
+description: Get the signed-in user, the ID token and the access token, and renew them.
+group: Guides
+order: 5
+---
+
+After a sign-in, these methods read the session without showing the dialog again.
+
+## Read the session
+
+```tsx
+const user = await GoogleAuth.getCurrentUser(); // null when signed out
+const tokens = await GoogleAuth.getTokens();
+const fresh = await GoogleAuth.refreshTokens();
+const expired = await GoogleAuth.isTokenExpired();
+```
+
+## Access tokens
+
+On iOS, the tokens include an access token. On Android, `accessToken` is `null` here, because signing in only returns an ID token. Use [`requestAuthorization()`](/react-native-google-auth/docs/google-apis) to get an access token on both platforms.
+
+## Expired tokens on Android
+
+On Android, `getTokens()` returns the saved ID token without checking whether it has expired. Call `isTokenExpired()` first, and `refreshTokens()` when it resolves `true`:
+
+```tsx
+if (await GoogleAuth.isTokenExpired()) {
+  await GoogleAuth.refreshTokens();
+}
+const { idToken } = await GoogleAuth.getTokens();
+```
+
+`refreshTokens()` gets a new ID token from Google, and can show the account sheet to do so.
+
+`isTokenExpired()` checks the access token on iOS and the ID token on Android.

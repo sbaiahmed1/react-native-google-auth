@@ -1,0 +1,31 @@
+---
+import InstallSnippet from './InstallSnippet.astro';
+import PhonePair from './PhonePair.astro';
+import { withBase } from '../lib/paths';
+
+const REPO_URL = 'https://github.com/sbaiahmed1/react-native-google-auth';
+---
+
+<section class="mx-auto grid max-w-6xl items-center gap-16 px-5 pt-10 pb-12 sm:px-8 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] lg:pt-16">
+  <div class="min-w-0">
+    <h1 class="max-w-[13ch] font-display text-[clamp(44px,6vw,84px)] leading-[0.92] font-extrabold tracking-[-0.045em] text-balance text-ink">
+      Sign in with Google, on Android and iOS.
+    </h1>
+    <p class="mt-7 max-w-[44ch] text-[17px] leading-[1.5] text-pretty text-ink-2">
+      One TypeScript API for React Native and Expo apps. It signs in with Credential Manager on Android and with Google Sign-In on iOS, and returns the tokens your backend needs.
+    </p>
+    <div class="mt-9">
+      <InstallSnippet />
+    </div>
+    <div class="mt-5 flex items-center gap-6">
+      <a
+        href={withBase('/docs/')}
+        class="inline-flex min-h-12 items-center rounded-full bg-pill px-6 text-[16px] font-semibold text-pill-ink transition-opacity select-none hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+      >
+        Read the docs
+      </a>
+      <a href={REPO_URL} class="inline-flex min-h-12 items-center text-[16px] font-semibold text-ink underline-offset-4 hover:underline">GitHub</a>
+    </div>
+  </div>
+  <PhonePair />
+</section>

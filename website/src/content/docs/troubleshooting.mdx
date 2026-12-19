@@ -1,0 +1,63 @@
+---
+title: Troubleshooting
+description: Fixes for common problems with sign-in, the build and the Expo plugin.
+group: Reference
+order: 3
+---
+
+Find the problem you see below. If it isn't here, [open an issue](https://github.com/sbaiahmed1/react-native-google-auth/issues/new) with the versions of the library, React Native and the operating system.
+
+## Sign-in
+
+### The sign-in rejects with DEVELOPER_ERROR on Android
+
+Google doesn't recognize the app. Check these points:
+
+- The client ID you configured is the **web** client ID, not the Android one.
+- An Android client exists with the package name of your app.
+- That Android client has the SHA-1 fingerprint of the certificate that signed this build. A debug build, a release build and a Google Play build are signed with different certificates.
+
+### The sign-in fails on a device without Google Play services
+
+Sign-in on Android needs Google Play services. Call `checkPlayServices()` and offer another sign-in method when `isAvailable` is `false`.
+
+### The app doesn't return from the Google sign-in screen on iOS
+
+Check that the URL scheme in `Info.plist` is your iOS client ID in reverse order, and that your app delegate passes the URL to `GIDSignIn.sharedInstance.handle(url)`. The [React Native CLI](/react-native-google-auth/docs/react-native-cli#ios) page shows both.
+
+## Builds
+
+### pod install fails and mentions AppCheckCore
+
+The error says that the Swift pod `AppCheckCore` depends upon `GoogleUtilities` and `RecaptchaInterop`, which don't define modules. Add the two lines from the [iOS setup](/react-native-google-auth/docs/react-native-cli#ios) to your Podfile, then run `pod install` again. With Expo, run `npx expo prebuild`, and the config plugin adds them.
+
+### The iOS build fails with a deployment target error
+
+Recent Xcode versions refuse to build pods that declare an old iOS deployment target, and some dependencies of Google Sign-In still do. Raise the deployment target of every pod in the `post_install` block of your `ios/Podfile`:
+
+```ruby
+post_install do |installer|
+  # ...keep the existing react_native_post_install(...) call
+
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |config|
+      current = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+      if current.nil? || Gem::Version.new(current) < Gem::Version.new(min_ios_version_supported)
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = min_ios_version_supported
+      end
+    end
+  end
+end
+```
+
+## Expo
+
+### Expo reports that the package has no valid config plugin
+
+Version 1.0.0 shipped a plugin that Expo couldn't load. Update the library to 1.4.0 or later, then run `npx expo prebuild` again. On Expo SDK 51 or earlier, also write the plugin as `"react-native-google-auth/app.plugin.js"` in `app.json`.
+
+## Tests
+
+### Jest fails with "Cannot use import statement outside a module"
+
+Jest doesn't transform the library by default. Add it to `transformIgnorePatterns`, as the [testing guide](/react-native-google-auth/docs/testing) shows.

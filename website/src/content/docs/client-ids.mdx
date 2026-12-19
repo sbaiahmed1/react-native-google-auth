@@ -1,0 +1,35 @@
+---
+title: Create the client IDs
+description: Create the OAuth client IDs that Google uses to recognize your app.
+group: Get started
+order: 2
+---
+
+Google identifies your app by OAuth client IDs. You create them once in the [Google Cloud console](https://console.cloud.google.com/), under **APIs & Services**, then **Credentials**.
+
+## Create the three clients
+
+1. Configure the OAuth consent screen if the project doesn't have one yet.
+1. Create a client of type **Web application**. Its client ID is your **web client ID**. Android uses it to sign in, and your backend uses it to verify ID tokens.
+1. Create a client of type **iOS** with the bundle identifier of your app. Its client ID is your **iOS client ID**.
+1. Create a client of type **Android** with the package name of your app and the SHA-1 fingerprint of the certificate that signs the app. You never pass this client ID to the library. Google uses it to recognize your app.
+
+Add one Android client for each signing certificate: your debug key, your release key and, if you publish on Google Play, the Play app signing key.
+
+## Find the SHA-1 fingerprint
+
+To print the SHA-1 fingerprint of the debug key:
+
+```bash
+keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android
+```
+
+For an Expo build, run this command and read the fingerprint from the Android credentials:
+
+```bash
+eas credentials -p android
+```
+
+## Use Firebase files
+
+If your project uses Firebase, the same client IDs are in `google-services.json` and `GoogleService-Info.plist`, and the library can read them from there. The [Expo](/react-native-google-auth/docs/expo) and [React Native CLI](/react-native-google-auth/docs/react-native-cli) pages say where to put the files.
