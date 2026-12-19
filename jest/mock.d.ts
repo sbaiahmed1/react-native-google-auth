@@ -31,8 +31,28 @@ export type GoogleAuthNativeMethod =
   | 'getCurrentUser'
   | 'checkPlayServices';
 
+/**
+ * The part of a `jest.fn()` that tests use to set answers and read calls.
+ * Declared here so that these types do not depend on `@types/jest` being
+ * installed and enabled in your project.
+ */
+export interface GoogleAuthMockFunction {
+  (...args: any[]): any;
+  mock: { calls: any[][]; results: { type: string; value: any }[] };
+  mockClear(): this;
+  mockReset(): this;
+  mockImplementation(implementation: (...args: any[]) => any): this;
+  mockImplementationOnce(implementation: (...args: any[]) => any): this;
+  mockReturnValue(value: any): this;
+  mockReturnValueOnce(value: any): this;
+  mockResolvedValue(value: any): this;
+  mockResolvedValueOnce(value: any): this;
+  mockRejectedValue(value: any): this;
+  mockRejectedValueOnce(value: any): this;
+}
+
 /** The native module mock: one `jest.fn()` per native method. */
 export declare const mockGoogleAuthNativeModule: Record<
   GoogleAuthNativeMethod,
-  jest.Mock
+  GoogleAuthMockFunction
 >;

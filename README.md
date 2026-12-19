@@ -786,6 +786,16 @@ The native module does not exist in Jest. Add the bundled setup file to your Jes
 
 The `transformIgnorePatterns` line is the React Native preset's own pattern with `react-native-google-auth` added. The library ships ES modules, and without it Jest fails with "Cannot use import statement outside a module". If you already have this setting, add `react-native-google-auth` to your list.
 
+With pnpm, packages live under `node_modules/.pnpm`, which the pattern above excludes as a whole. Use this one instead:
+
+```json
+"transformIgnorePatterns": [
+  "node_modules/(?!(\\.pnpm/|((jest-)?react-native|@react-native(-community)?|react-native-google-auth)/))"
+]
+```
+
+The mock stays registered when Jest resets its module registry (`jest.resetModules()` or `resetModules: true`), and tests keep the same `mockGoogleAuthNativeModule` object.
+
 The real `GoogleAuth` API then runs against a mocked native module whose methods resolve with success data: `signIn()` resolves a signed-in user, `getTokens()` resolves tokens, and so on.
 
 To test another outcome, change the answer of the native method for one call. The mock and its data are exported from `react-native-google-auth/jest-mock`:
