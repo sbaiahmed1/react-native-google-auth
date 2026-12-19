@@ -28,6 +28,7 @@ export const GoogleAuthErrorCodes = {
 
   // Authorization errors
   AUTHORIZATION_ERROR: 'AUTHORIZATION_ERROR',
+  REVOKE_ACCESS_ERROR: 'REVOKE_ACCESS_ERROR',
 
   // Platform-specific errors
   NO_ACTIVITY: 'NO_ACTIVITY', // Android
@@ -175,6 +176,9 @@ export function mapNativeErrorCode(nativeCode: string): GoogleAuthErrorCode {
 
     case 'AUTHORIZATION_ERROR':
       return GoogleAuthErrorCodes.AUTHORIZATION_ERROR;
+
+    case 'REVOKE_ACCESS_ERROR':
+      return GoogleAuthErrorCodes.REVOKE_ACCESS_ERROR;
 
     case 'IN_PROGRESS':
       return GoogleAuthErrorCodes.IN_PROGRESS;

@@ -323,6 +323,31 @@ class GoogleAuth: NSObject {
         resolve(nil)
     }
     
+    // MARK: - Revoke access
+
+    @objc
+    func revokeAccess(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        guard GIDSignIn.sharedInstance.currentUser != nil else {
+            reject("NOT_SIGNED_IN", "Sign in before revoking access", nil)
+            return
+        }
+
+        // Revokes the app's access to the account and signs the user out
+        GIDSignIn.sharedInstance.disconnect { error in
+            if let error = error {
+                reject("REVOKE_ACCESS_ERROR", "Failed to revoke access: \(error.localizedDescription)", error)
+            } else {
+                resolve(nil)
+            }
+        }
+    }
+
+    @objc
+    func clearCachedAccessToken(_ token: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        // GoogleSignIn refreshes access tokens itself and keeps no cache to clear
+        resolve(nil)
+    }
+
     // MARK: - Token Management
     
     @objc

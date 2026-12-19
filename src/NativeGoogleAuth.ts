@@ -254,6 +254,10 @@ export interface Spec extends TurboModule {
     params: RequestAuthorizationParams
   ): Promise<AuthorizationResult>;
 
+  // Revoke the app's access to the account, and clear a cached access token
+  revokeAccess(): Promise<void>;
+  clearCachedAccessToken(token: string): Promise<void>;
+
   // Profile management
   getCurrentUser(): Promise<User | null>;
 

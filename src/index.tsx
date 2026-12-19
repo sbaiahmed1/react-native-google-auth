@@ -172,6 +172,36 @@ export const GoogleAuth = {
   },
 
   /**
+   * Revoke the access the user gave to the app, and sign them out.
+   *
+   * Every scope granted to the app is revoked, so the user is asked for
+   * consent again the next time. Use it when a user deletes their account.
+   * Rejects with `NOT_SIGNED_IN` when no user is signed in.
+   */
+  revokeAccess: (): Promise<void> => {
+    return NativeGoogleAuth.revokeAccess();
+  },
+
+  /**
+   * Remove an access token from the local cache, so that the next
+   * `requestAuthorization()` call gets a new one from Google. Use it when a
+   * Google API rejects a token returned by `requestAuthorization()`.
+   *
+   * Does nothing on iOS, where tokens are refreshed automatically.
+   */
+  clearCachedAccessToken: (token: string): Promise<void> => {
+    if (typeof token !== 'string' || token.length === 0) {
+      return Promise.reject(
+        createErrorResponse(
+          GoogleAuthErrorCodes.INVALID_TOKEN,
+          'clearCachedAccessToken needs the access token to remove'
+        )
+      );
+    }
+    return NativeGoogleAuth.clearCachedAccessToken(token);
+  },
+
+  /**
    * Get access and ID tokens for the current user
    */
   getTokens: (): Promise<GetTokensResponse> => {

@@ -85,6 +85,41 @@ RCT_EXPORT_METHOD(signOut:(RCTPromiseResolveBlock)resolve
     }
 }
 
+// MARK: - Revoke access
+
+RCT_EXPORT_METHOD(revokeAccess:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    Class GoogleAuthClass = NSClassFromString(@"GoogleAuth");
+    id googleAuth = GoogleAuthClass ? [GoogleAuthClass performSelector:@selector(shared)] : nil;
+    SEL selector = @selector(revokeAccess:reject:);
+    if (![googleAuth respondsToSelector:selector]) {
+        reject(@"REVOKE_ACCESS_ERROR", @"GoogleAuth native implementation is not available", nil);
+        return;
+    }
+    [googleAuth performSelector:selector withObject:resolve withObject:reject];
+}
+
+RCT_EXPORT_METHOD(clearCachedAccessToken:(NSString *)token
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    Class GoogleAuthClass = NSClassFromString(@"GoogleAuth");
+    id googleAuth = GoogleAuthClass ? [GoogleAuthClass performSelector:@selector(shared)] : nil;
+    SEL selector = @selector(clearCachedAccessToken:resolve:reject:);
+    if (![googleAuth respondsToSelector:selector]) {
+        reject(@"TOKEN_ERROR", @"GoogleAuth native implementation is not available", nil);
+        return;
+    }
+
+    NSMethodSignature *signature = [googleAuth methodSignatureForSelector:selector];
+    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+    [invocation setTarget:googleAuth];
+    [invocation setSelector:selector];
+    [invocation setArgument:&token atIndex:2];
+    [invocation setArgument:&resolve atIndex:3];
+    [invocation setArgument:&reject atIndex:4];
+    [invocation invoke];
+}
+
 // MARK: - Token Management
 
 RCT_EXPORT_METHOD(getTokens:(RCTPromiseResolveBlock)resolve
