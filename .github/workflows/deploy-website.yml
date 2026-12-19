@@ -1,13 +1,14 @@
 name: Deploy website
 
+# Started by hand for now. The pages describe the version 2 API, and the package
+# on npm is still 1.x, so publishing them on every push to main would tell
+# readers to use methods their installed version does not have. Once 2.0.0 is
+# released, add this trigger:
+#
+#   push:
+#     branches: [main]
+#     paths: ['website/**', 'package.json', '.github/workflows/deploy-website.yml']
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'website/**'
-      - 'package.json'
-      - '.github/workflows/deploy-website.yml'
   workflow_dispatch: {}
 
 permissions:
