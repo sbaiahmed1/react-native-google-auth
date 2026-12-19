@@ -47,27 +47,41 @@ Sign in with Google for React Native and Expo apps, on Android and iOS, with one
 ## Quick start
 
 ```tsx
+import { useEffect, useState } from 'react';
 import {
   GoogleAuth,
   GoogleAuthButton,
   isSuccessResponse,
 } from 'react-native-google-auth';
 
-// Once, when your app starts
-await GoogleAuth.configure({
-  iosClientId: 'YOUR_IOS_CLIENT_ID.apps.googleusercontent.com',
-  webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com',
-});
+export function SignInScreen() {
+  const [busy, setBusy] = useState(false);
 
-// When the user taps the button
-const onPress = async () => {
-  const response = await GoogleAuth.signIn();
-  if (isSuccessResponse(response)) {
-    console.log(response.data.user.email, response.data.idToken);
-  }
-};
+  // Configure once, when the screen appears
+  useEffect(() => {
+    GoogleAuth.configure({
+      iosClientId: 'YOUR_IOS_CLIENT_ID.apps.googleusercontent.com',
+      webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com',
+    }).catch(console.error);
+  }, []);
 
-<GoogleAuthButton onPress={onPress} />;
+  const signIn = async () => {
+    setBusy(true);
+    try {
+      const response = await GoogleAuth.signIn();
+      if (isSuccessResponse(response)) {
+        // Send response.data.idToken to your backend. Don't log it.
+        console.log('Signed in as', response.data.user.email);
+      }
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <GoogleAuthButton onPress={signIn} disabled={busy} />;
+}
 ```
 
 The client IDs come from the Google Cloud console. [Create the client IDs](#create-the-client-ids) shows how to get them.
@@ -138,6 +152,8 @@ Add the config plugin to `app.json` with your client IDs:
 Then create a development build, for example with `npx expo run:android`, `npx expo run:ios` or `eas build --profile development`.
 
 With Firebase files, the plugin doesn't need options. Put `google-services.json` and `GoogleService-Info.plist` in the project root, or set `android.googleServicesFile` and `ios.googleServicesFile`, and write `"plugins": ["react-native-google-auth"]`.
+
+The plugin gives iOS a web client ID only when you pass `webClientId` in its options. Pass it there, or to `configure()`, when your backend verifies iOS ID tokens against the web client ID, or when you call `requestAuthorization()` with `offlineAccess` on iOS.
 
 Run `npx expo prebuild` again after you change the plugin options. The plugin prints a warning during prebuild when it doesn't find a client ID.
 
@@ -330,7 +346,7 @@ const expired = await GoogleAuth.isTokenExpired();
 
 On iOS, the tokens include an access token. On Android, `accessToken` is `null` here, because signing in only returns an ID token. Use `requestAuthorization()` to get an access token on both platforms.
 
-On Android, `getTokens()` and `refreshTokens()` can show the account sheet when the ID token has to be renewed.
+On Android, `getTokens()` returns the saved ID token without checking whether it has expired. Call `isTokenExpired()` first, and `refreshTokens()` when it resolves `true`. `refreshTokens()` gets a new ID token from Google, and can show the account sheet to do so.
 
 ### Request access to Google APIs
 
@@ -534,7 +550,7 @@ Every option of `configure()` is optional.
 | `iosClientId` | `string` | Sets the iOS client ID. |
 | `hostedDomain` | `string` | Accepts only accounts of this Google Workspace domain. |
 | `scopes` | `string[]` | Asks for these scopes during sign-in on iOS. On Android, ask for scopes with `requestAuthorization()`. |
-| `credentialManagerMode` | `'auto' \| 'silent' \| 'interactive'` | Sets what `signIn()` does. `'auto'` restores a session or shows the dialog, `'silent'` never shows the dialog, and `'interactive'` always shows it. The default is `'auto'`. |
+| `credentialManagerMode` | `'auto' \| 'silent' \| 'interactive'` | Sets what `signIn()` does. `'auto'` restores a session or shows the dialog, `'silent'` only restores a session, and `'interactive'` always shows the dialog. With `'silent'`, iOS shows nothing, and Android can show a sheet with the accounts that already signed in, which resolves `cancelled` when the user closes it. The default is `'auto'`. |
 | `forceAccountPicker` | `boolean` | Makes `signIn()` always show the sign-in screen on iOS. The default is `false`. |
 | `profileImageSize` | `number` | Sets the size in pixels of the photo in `user.photo` on iOS. The default is 120. |
 | `openIdRealm` | `string` | Sets the OpenID 2.0 realm on iOS, for apps that migrate users from OpenID 2.0. |
@@ -577,12 +593,13 @@ The button also takes the props of `Pressable`, such as `onPress` and `disabled`
 | `DEVELOPER_ERROR` | Means that the OAuth setup is wrong on Android. See [Troubleshooting](#troubleshooting). |
 | `IN_PROGRESS` | Means that a call that can't run at the same time is still running. See [Handle errors](#handle-errors) for the rules on each platform. |
 | `NOT_SIGNED_IN` | Means that the method needs a signed-in user. |
-| `SIGN_IN_REQUIRED` | Means that the tokens couldn't be renewed on Android, so the user has to sign in again. |
+| `SIGN_IN_REQUIRED`, `GET_TOKENS_ERROR`, `REFRESH_FAILED`, `REFRESH_ERROR` | Mean that `getTokens()` or `refreshTokens()` couldn't get tokens on Android, for example because the user closed the account sheet or no account is saved any more. Ask the user to sign in again. |
+| `TOKEN_REFRESH_ERROR` | Means that the tokens couldn't be renewed on iOS. |
 | `HOSTED_DOMAIN_MISMATCH` | Means that the account is outside the configured `hostedDomain`. |
 | `INVALID_NONCE` | Means that the `nonce` isn't a non-empty string. |
 | `INVALID_SCOPES_TYPE` | Means that `scopes` isn't a non-empty list of strings. |
 | `AUTHORIZATION_ERROR` | Means that `requestAuthorization()` failed. |
-| `REVOKE_ACCESS_ERROR` | Means that `revokeAccess()` failed. The user is still signed in. |
+| `REVOKE_ACCESS_ERROR` | Means that `revokeAccess()` failed. Usually Google didn't revoke the access and the user is still signed in. On Android, it can also mean that Google revoked the access but the saved session couldn't be removed, and the message says so. |
 | `NO_ACTIVITY` | Means that the app isn't in the foreground on Android. |
 | `NO_VIEW_CONTROLLER` | Means that no screen is available to show the dialog on iOS. |
 | `SIGN_IN_ERROR` | Means that the sign-in failed for another reason. The message has the details. |
@@ -672,7 +689,7 @@ Version 2 changes four things that can affect your app.
 
 ## Example app
 
-The [example](./example) folder holds an app that uses every method of the library. Put your own client IDs in `example/src/App.tsx`, then run `yarn example android` or `yarn example ios` from the repository root.
+The [example](./example) folder holds an app that uses every method of the library. To run it with your own Google Cloud project, put your client IDs in `example/src/App.tsx`, and replace the URL scheme in `example/ios/GoogleAuthExample/Info.plist` with the one of your iOS client ID. Then run `yarn example android` or `yarn example ios` from the repository root.
 
 ## Contributing
 
