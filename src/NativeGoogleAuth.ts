@@ -178,6 +178,9 @@ export type OneTapResponse =
   | NoSavedCredentialFound
   | CancelledResponse;
 
+/** Result of a sign-in that always shows Google's sign-in UI. */
+export type ExplicitSignInResponse = SignInResponse | CancelledResponse;
+
 export interface GetTokensResponse {
   idToken: string;
   accessToken: string | null; // null on Android due to Credential Manager API limitations
@@ -240,6 +243,10 @@ export interface Spec extends TurboModule {
 
   // Sign-in methods
   signIn(): Promise<OneTapResponse>;
+  signInSilently(): Promise<OneTapResponse>;
+  createAccount(): Promise<OneTapResponse>;
+  presentSignIn(): Promise<ExplicitSignInResponse>;
+  hasPreviousSignIn(): Promise<boolean>;
 
   // Sign-out
   signOut(): Promise<void>;

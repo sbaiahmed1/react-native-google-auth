@@ -122,23 +122,7 @@ class GoogleAuth: NSObject {
 
             // Silent mode: only restore a previous sign-in, never show UI
             if self.signInMode == "silent" {
-                GIDSignIn.sharedInstance.restorePreviousSignIn { [weak self] user, error in
-                    guard let self = self else { return }
-                    if let user = user, error == nil {
-                        self.handleSignInSuccess(user: user, resolve: resolve)
-                        return
-                    }
-                    let code = (error as NSError?)?.code
-                    if error == nil || code == GIDSignInError.hasNoAuthInKeychain.rawValue {
-                        // Not an error: nobody has signed in to this app on this device yet
-                        resolve([
-                            "type": "noSavedCredentialFound",
-                            "data": NSNull()
-                        ])
-                    } else if let nsError = error as NSError? {
-                        reject("SIGN_IN_ERROR", self.getDetailedErrorMessage(for: nsError), nsError)
-                    }
-                }
+                self.restoreSignIn(resolve: resolve, reject: reject)
                 return
             }
 
@@ -167,8 +151,74 @@ class GoogleAuth: NSObject {
         }
     }
     
+    /// Restore the previous sign-in without showing any UI.
+    @objc
+    func signInSilently(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        guard isConfigured else {
+            reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in", nil)
+            return
+        }
+
+        DispatchQueue.main.async {
+            self.restoreSignIn(resolve: resolve, reject: reject)
+        }
+    }
+
+    /// Show the Google sign-in screen for a first sign-in.
+    @objc
+    func createAccount(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        presentInteractiveSignIn(resolve: resolve, reject: reject)
+    }
+
+    /// Show the Google sign-in screen, for a button tap.
+    @objc
+    func presentSignIn(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        presentInteractiveSignIn(resolve: resolve, reject: reject)
+    }
+
+    @objc
+    func hasPreviousSignIn(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        resolve(GIDSignIn.sharedInstance.hasPreviousSignIn())
+    }
+
     // MARK: - Private Helper Methods
-    
+
+    private func presentInteractiveSignIn(resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        guard isConfigured else {
+            reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in", nil)
+            return
+        }
+
+        DispatchQueue.main.async {
+            guard let presentingViewController = self.getPresentingViewController() else {
+                reject("NO_VIEW_CONTROLLER", "No presenting view controller found", nil)
+                return
+            }
+            self.performInteractiveSignIn(presentingViewController: presentingViewController, resolve: resolve, reject: reject)
+        }
+    }
+
+    /// Restore the previous sign-in. "Nobody has signed in yet" is a result,
+    /// not an error.
+    private func restoreSignIn(resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        GIDSignIn.sharedInstance.restorePreviousSignIn { [weak self] user, error in
+            guard let self = self else { return }
+            if let user = user, error == nil {
+                self.handleSignInSuccess(user: user, resolve: resolve)
+                return
+            }
+            let code = (error as NSError?)?.code
+            if error == nil || code == GIDSignInError.hasNoAuthInKeychain.rawValue {
+                resolve([
+                    "type": "noSavedCredentialFound",
+                    "data": NSNull()
+                ])
+            } else if let nsError = error as NSError? {
+                reject("SIGN_IN_ERROR", self.getDetailedErrorMessage(for: nsError), nsError)
+            }
+        }
+    }
+
     private func performInteractiveSignIn(presentingViewController: UIViewController, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
         guard !isInteractiveFlowActive else {
             reject("IN_PROGRESS", "Another sign-in or authorization request is already in progress", nil)

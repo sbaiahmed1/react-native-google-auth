@@ -229,6 +229,55 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   // MARK: - Sign-in Methods
 
   override fun signIn(promise: Promise) {
+    launchSignIn(promise) { activity ->
+      when (credentialManagerMode) {
+        // Silent mode only - no fallback to interactive
+        "silent" -> silentSignInResult(activity, autoSelect = false)
+        // Interactive mode only - always show account picker
+        "interactive" -> performInteractiveSignIn(activity)
+        else -> {
+          // Auto mode (default) - try silent first, fallback to interactive
+          try {
+            performSilentSignIn(activity)
+          } catch (e: Exception) {
+            Log.d("GoogleAuth", "Silent sign-in failed, trying interactive: " + (e.localizedMessage ?: "Unknown error"))
+            performInteractiveSignIn(activity)
+          }
+        }
+      }
+    }
+  }
+
+  /** Sign in an account that already authorized this app, without the account picker. */
+  override fun signInSilently(promise: Promise) {
+    launchSignIn(promise) { activity -> silentSignInResult(activity, autoSelect = true) }
+  }
+
+  /** Offer every Google account on the device in the bottom sheet, for a first sign-in. */
+  override fun createAccount(promise: Promise) {
+    launchSignIn(promise) { activity -> performCreateAccount(activity) }
+  }
+
+  /** Show the Sign in with Google dialog, for a button tap. */
+  override fun presentSignIn(promise: Promise) {
+    launchSignIn(promise) { activity -> performInteractiveSignIn(activity) }
+  }
+
+  override fun hasPreviousSignIn(promise: Promise) {
+    try {
+      promise.resolve(securePrefs.getBoolean(PREF_IS_SIGNED_IN, false))
+    } catch (e: Exception) {
+      // No readable storage means no saved session
+      Log.w(NAME, "Failed to read the saved session: " + (e.localizedMessage ?: "Unknown error"))
+      promise.resolve(false)
+    }
+  }
+
+  /**
+   * Run a sign-in flow and settle [promise] with its result. Every sign-in
+   * method shares the same preconditions and the same error mapping.
+   */
+  private fun launchSignIn(promise: Promise, flow: suspend (Activity) -> WritableMap) {
     if (!isConfigured) {
       promise.reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in")
       return
@@ -246,66 +295,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           promise.reject("NO_ACTIVITY", "No valid activity available. Please ensure the app is in the foreground.")
           return@launch
         }
-
-        when (credentialManagerMode) {
-          "silent" -> {
-            // Silent mode only - no fallback to interactive
-            try {
-              val silentResult = performSilentSignIn(activity)
-              withContext(Dispatchers.Main) {
-                promise.resolve(silentResult)
-              }
-            } catch (e: NoSavedCredentialException) {
-              // Not an error: nobody has signed in to this app on this device yet
-              Log.d("GoogleAuth", "Silent sign-in found no saved credential")
-              withContext(Dispatchers.Main) {
-                promise.resolve(Arguments.createMap().apply {
-                  putString("type", "noSavedCredentialFound")
-                  putNull("data")
-                })
-              }
-            } catch (e: GetCredentialCancellationException) {
-              // The user dismissed the sheet listing their authorized account
-              Log.d("GoogleAuth", "Silent sign-in was cancelled by the user")
-              withContext(Dispatchers.Main) {
-                promise.resolve(Arguments.createMap().apply {
-                  putString("type", "cancelled")
-                  putNull("data")
-                })
-              }
-            } catch (e: DeveloperConfigurationException) {
-              // Handled by the outer catch, which rejects with DEVELOPER_ERROR
-              throw e
-            } catch (e: Exception) {
-              Log.e("GoogleAuth", "Silent sign-in failed: " + (e.localizedMessage ?: "Unknown error"))
-              withContext(Dispatchers.Main) {
-                promise.reject("SIGN_IN_ERROR", "Silent sign-in failed: " + (e.localizedMessage ?: "Unknown error"), e)
-              }
-            }
-          }
-          "interactive" -> {
-            // Interactive mode only - always show account picker
-            val interactiveResult = performInteractiveSignIn(activity)
-            withContext(Dispatchers.Main) {
-              promise.resolve(interactiveResult)
-            }
-          }
-          else -> {
-            // Auto mode (default) - try silent first, fallback to interactive
-            try {
-              val silentResult = performSilentSignIn(activity)
-              withContext(Dispatchers.Main) {
-                promise.resolve(silentResult)
-              }
-            } catch (e: Exception) {
-              Log.d("GoogleAuth", "Silent sign-in failed, trying interactive: " + (e.localizedMessage ?: "Unknown error"))
-              // If silent fails, try interactive
-              val interactiveResult = performInteractiveSignIn(activity)
-              withContext(Dispatchers.Main) {
-                promise.resolve(interactiveResult)
-              }
-            }
-          }
+        val result = flow(activity)
+        withContext(Dispatchers.Main) {
+          promise.resolve(result)
         }
       } catch (e: DeveloperConfigurationException) {
         Log.e("GoogleAuth", "Sign in failed, configuration error: " + (e.localizedMessage ?: "Unknown error"))
@@ -321,6 +313,37 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         }
       }
     }.invokeOnCompletion { endSignIn() }
+  }
+
+  /**
+   * A silent sign-in as a result: "nobody has signed in yet" and "the user
+   * dismissed the sheet" are outcomes, not errors.
+   */
+  private suspend fun silentSignInResult(activity: Activity, autoSelect: Boolean): WritableMap {
+    return try {
+      performSilentSignIn(activity, autoSelect)
+    } catch (e: NoSavedCredentialException) {
+      Log.d("GoogleAuth", "Silent sign-in found no saved credential")
+      noSavedCredentialFoundMap()
+    } catch (e: GetCredentialCancellationException) {
+      // The user dismissed the sheet listing their authorized account
+      Log.d("GoogleAuth", "Silent sign-in was cancelled by the user")
+      cancelledSignInMap()
+    }
+  }
+
+  private fun noSavedCredentialFoundMap(): WritableMap {
+    return Arguments.createMap().apply {
+      putString("type", "noSavedCredentialFound")
+      putNull("data")
+    }
+  }
+
+  private fun cancelledSignInMap(): WritableMap {
+    return Arguments.createMap().apply {
+      putString("type", "cancelled")
+      putNull("data")
+    }
   }
 
   // MARK: - Authorization
@@ -1114,7 +1137,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     throw Exception("$operationName failed after $maxRetries retries")
   }
 
-  private suspend fun performSilentSignIn(activity: Activity): WritableMap {
+  private suspend fun performSilentSignIn(activity: Activity, autoSelect: Boolean = false): WritableMap {
     return withContext(Dispatchers.IO) {
       try {
         executeWithRetry(maxRetries = 2, operationName = "silent sign-in") {
@@ -1122,6 +1145,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           val googleIdOption = GetGoogleIdOption.Builder()
             .setServerClientId(clientId)
             .setFilterByAuthorizedAccounts(true) // Only show accounts that have previously signed in
+            // With a single authorized account, sign in without showing the sheet
+            .setAutoSelectEnabled(autoSelect)
             .build()
 
           val request = GetCredentialRequest.Builder()
@@ -1144,6 +1169,49 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           throw DeveloperConfigurationException(DEVELOPER_SETUP_MESSAGE, e)
         }
         throw NoSavedCredentialException()
+      }
+    }
+  }
+
+  /**
+   * Bottom sheet listing every Google account on the device, including the
+   * ones that never signed in to this app.
+   */
+  private suspend fun performCreateAccount(activity: Activity): WritableMap {
+    return withContext(Dispatchers.IO) {
+      try {
+        executeWithRetry(maxRetries = 1, operationName = "create account") {
+          val clientId = getClientId() ?: throw IllegalStateException("No client ID available")
+          val googleIdOption = GetGoogleIdOption.Builder()
+            .setServerClientId(clientId)
+            .setFilterByAuthorizedAccounts(false)
+            .build()
+
+          val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+
+          val result = credentialManager!!.getCredential(
+            request = request,
+            context = activity
+          )
+          handleCredentialResponse(result)
+        }
+      } catch (e: GetCredentialCustomException) {
+        throw DeveloperConfigurationException(
+          if (isDeveloperSetupFailure(e)) DEVELOPER_SETUP_MESSAGE else getDetailedErrorMessage(e),
+          e
+        )
+      } catch (e: GetCredentialCancellationException) {
+        cancelledSignInMap()
+      } catch (e: NoCredentialException) {
+        if (isDeveloperSetupFailure(e)) {
+          throw DeveloperConfigurationException(DEVELOPER_SETUP_MESSAGE, e)
+        }
+        // The device has no Google account to offer, or Google is not showing
+        // the sheet for now because the user dismissed it several times.
+        Log.d(NAME, "Create account found no credential: " + (e.localizedMessage ?: "Unknown error"))
+        noSavedCredentialFoundMap()
       }
     }
   }

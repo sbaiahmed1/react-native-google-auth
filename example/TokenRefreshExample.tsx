@@ -102,11 +102,15 @@ const TokenRefreshExample: React.FC = () => {
     }
   };
 
-  const handleSignIn = async () => {
+  const handleSignIn = () => runSignIn(GoogleAuth.signIn);
+
+  const runSignIn = async (
+    signInMethod: () => ReturnType<typeof GoogleAuth.signIn>
+  ) => {
     if (loading) return;
     setLoading(true);
     try {
-      const result = await GoogleAuth.signIn();
+      const result = await signInMethod();
       console.log('Sign In Result:', result);
 
       if (result.type === 'success') {
@@ -373,6 +377,39 @@ const TokenRefreshExample: React.FC = () => {
                   disabled={loading}
                 />
               </View>
+              <TouchableOpacity
+                style={[
+                  styles.button,
+                  styles.secondaryButton,
+                  loading && styles.buttonDisabled,
+                ]}
+                onPress={() => runSignIn(GoogleAuth.signInSilently)}
+                disabled={loading}
+              >
+                <Text style={styles.buttonText}>Sign In Silently</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.button,
+                  styles.secondaryButton,
+                  loading && styles.buttonDisabled,
+                ]}
+                onPress={() => runSignIn(GoogleAuth.createAccount)}
+                disabled={loading}
+              >
+                <Text style={styles.buttonText}>Create Account</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.button,
+                  styles.secondaryButton,
+                  loading && styles.buttonDisabled,
+                ]}
+                onPress={() => runSignIn(GoogleAuth.presentSignIn)}
+                disabled={loading}
+              >
+                <Text style={styles.buttonText}>Present Sign In</Text>
+              </TouchableOpacity>
               {Platform.OS === 'android' && (
                 <TouchableOpacity
                   style={[

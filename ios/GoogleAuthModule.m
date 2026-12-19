@@ -49,6 +49,54 @@ RCT_EXPORT_METHOD(signIn:(RCTPromiseResolveBlock)resolve
 
 
 
+RCT_EXPORT_METHOD(signInSilently:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    Class GoogleAuthClass = NSClassFromString(@"GoogleAuth");
+    id googleAuth = GoogleAuthClass ? [GoogleAuthClass performSelector:@selector(shared)] : nil;
+    SEL selector = @selector(signInSilently:reject:);
+    if (![googleAuth respondsToSelector:selector]) {
+        reject(@"SIGN_IN_ERROR", @"GoogleAuth native implementation is not available", nil);
+        return;
+    }
+    [googleAuth performSelector:selector withObject:resolve withObject:reject];
+}
+
+RCT_EXPORT_METHOD(createAccount:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    Class GoogleAuthClass = NSClassFromString(@"GoogleAuth");
+    id googleAuth = GoogleAuthClass ? [GoogleAuthClass performSelector:@selector(shared)] : nil;
+    SEL selector = @selector(createAccount:reject:);
+    if (![googleAuth respondsToSelector:selector]) {
+        reject(@"SIGN_IN_ERROR", @"GoogleAuth native implementation is not available", nil);
+        return;
+    }
+    [googleAuth performSelector:selector withObject:resolve withObject:reject];
+}
+
+RCT_EXPORT_METHOD(presentSignIn:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    Class GoogleAuthClass = NSClassFromString(@"GoogleAuth");
+    id googleAuth = GoogleAuthClass ? [GoogleAuthClass performSelector:@selector(shared)] : nil;
+    SEL selector = @selector(presentSignIn:reject:);
+    if (![googleAuth respondsToSelector:selector]) {
+        reject(@"SIGN_IN_ERROR", @"GoogleAuth native implementation is not available", nil);
+        return;
+    }
+    [googleAuth performSelector:selector withObject:resolve withObject:reject];
+}
+
+RCT_EXPORT_METHOD(hasPreviousSignIn:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    Class GoogleAuthClass = NSClassFromString(@"GoogleAuth");
+    id googleAuth = GoogleAuthClass ? [GoogleAuthClass performSelector:@selector(shared)] : nil;
+    SEL selector = @selector(hasPreviousSignIn:reject:);
+    if (![googleAuth respondsToSelector:selector]) {
+        reject(@"SIGN_IN_ERROR", @"GoogleAuth native implementation is not available", nil);
+        return;
+    }
+    [googleAuth performSelector:selector withObject:resolve withObject:reject];
+}
+
 // MARK: - Authorization
 
 RCT_EXPORT_METHOD(requestAuthorization:(NSDictionary *)params
