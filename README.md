@@ -519,6 +519,29 @@ const signIn = async () => {
 };
 ```
 
+#### Checking the result
+
+`signIn()` resolves a result object rather than throwing when the user cancels. Type guards make the three cases easy to tell apart, and narrow the type in TypeScript:
+
+```typescript
+import {
+  GoogleAuth,
+  isSuccessResponse,
+  isCancelledResponse,
+  isNoSavedCredentialFoundResponse,
+} from 'react-native-google-auth';
+
+const response = await GoogleAuth.signIn();
+
+if (isSuccessResponse(response)) {
+  console.log(response.data.user.email);
+} else if (isCancelledResponse(response)) {
+  // the user dismissed the sign-in screen
+} else if (isNoSavedCredentialFoundResponse(response)) {
+  // silent mode: nobody has signed in to this app on the device yet
+}
+```
+
 ### Sign Out
 
 ```typescript
