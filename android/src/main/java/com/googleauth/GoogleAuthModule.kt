@@ -207,10 +207,19 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
               withContext(Dispatchers.Main) {
                 promise.resolve(silentResult)
               }
+            } catch (e: NoSavedCredentialException) {
+              // Not an error: nobody has signed in to this app on this device yet
+              Log.d("GoogleAuth", "Silent sign-in found no saved credential")
+              withContext(Dispatchers.Main) {
+                promise.resolve(Arguments.createMap().apply {
+                  putString("type", "noSavedCredentialFound")
+                  putNull("data")
+                })
+              }
             } catch (e: Exception) {
               Log.e("GoogleAuth", "Silent sign-in failed: " + (e.localizedMessage ?: "Unknown error"))
               withContext(Dispatchers.Main) {
-                promise.reject("SIGN_IN_ERROR", "Silent sign-in failed. No saved credentials found or user not previously authorized: " + (e.localizedMessage ?: "Unknown error"), e)
+                promise.reject("SIGN_IN_ERROR", "Silent sign-in failed: " + (e.localizedMessage ?: "Unknown error"), e)
               }
             }
           }
@@ -237,6 +246,11 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
               }
             }
           }
+        }
+      } catch (e: DeveloperConfigurationException) {
+        Log.e("GoogleAuth", "Sign in failed, configuration error: " + (e.localizedMessage ?: "Unknown error"))
+        withContext(Dispatchers.Main) {
+          promise.reject("DEVELOPER_ERROR", e.localizedMessage ?: "Developer console configuration error", e)
         }
       } catch (e: Exception) {
         Log.e("GoogleAuth", "Sign in failed: " + (e.localizedMessage ?: "Unknown error"))
@@ -780,7 +794,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       } catch (e: GetCredentialCustomException) {
         throw Exception("Developer console is not set up correctly. Please verify your OAuth 2.0 Client ID configuration in Google Cloud Console and ensure the SHA-1 fingerprint is correctly added.")
       } catch (e: NoCredentialException) {
-        throw Exception("No saved credential found")
+        throw NoSavedCredentialException()
       }
     }
   }
@@ -819,11 +833,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         Log.e(NAME, "GetCredentialCustomException caught - Developer console setup error")
         Log.e(NAME, "Error code: " + e.type + ", Message: " + (e.localizedMessage ?: "Unknown error"))
         
-        return@withContext Arguments.createMap().apply {
-          putString("type", "configuration_error")
-          putString("message", getDetailedErrorMessage(e))
-          putString("errorCode", e.type)
-        }
+        // A response with an undeclared type would slip past callers that only
+        // handle the documented ones, so this is a rejection.
+        throw DeveloperConfigurationException(getDetailedErrorMessage(e), e)
       } catch (e: GetCredentialCancellationException) {
         Log.d(NAME, "GetCredentialCancellationException caught - This may be a known issue with Credential Manager API")
         Log.d(NAME, "Exception message: " + (e.localizedMessage ?: "Unknown error"))
@@ -833,6 +845,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         // Reference: https://stackoverflow.com/questions/78345532/credential-manager-always-returns-getcredentialcancellationexception-activity
         return@withContext Arguments.createMap().apply {
           putString("type", "cancelled")
+          putNull("data")
           putString("message", "Sign-in was cancelled. This might be due to a known Credential Manager API issue. Please try recreating OAuth 2.0 Client IDs in Google Cloud Console if this persists.")
         }
       } catch (e: GetCredentialException) {
@@ -857,16 +870,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
             cachedIdToken = googleIdTokenCredential.idToken
             parseTokenExpiration(googleIdTokenCredential.idToken)
             
-            // Create user info for caching - create a copy to avoid "map already consumed" error
-            val cachedUser = Arguments.createMap().apply {
-              putString("id", googleIdTokenCredential.id)
-              putString("name", googleIdTokenCredential.displayName)
-              // Use actual email from ID token, not the ID field
-              putString("email", extractEmailFromIdToken(googleIdTokenCredential.idToken) ?: googleIdTokenCredential.id)
-              putString("photo", googleIdTokenCredential.profilePictureUri?.toString())
-              putString("familyName", googleIdTokenCredential.familyName)
-              putString("givenName", googleIdTokenCredential.givenName)
-            }
+            // A WritableMap can only be consumed once, so the cached copy and
+            // the response copy are built separately.
+            val cachedUser = buildUserMap(googleIdTokenCredential)
             
             // Cache tokens and user info first
             cachedAccessToken = null // Credential Manager doesn't provide access tokens directly
@@ -876,16 +882,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
             saveCredentialsSecurely(cachedIdToken, cachedAccessToken, cachedUserInfo, tokenExpiresAt)
           }
           
-          // Create separate user info for response data to avoid "map already consumed" error
-          val responseUser = Arguments.createMap().apply {
-            putString("id", googleIdTokenCredential.id)
-            putString("name", googleIdTokenCredential.displayName)
-            // Use actual email from ID token, not the ID field
-            putString("email", extractEmailFromIdToken(googleIdTokenCredential.idToken) ?: googleIdTokenCredential.id)
-            putString("photo", googleIdTokenCredential.profilePictureUri?.toString())
-            putString("familyName", googleIdTokenCredential.familyName)
-            putString("givenName", googleIdTokenCredential.givenName)
-          }
+          val responseUser = buildUserMap(googleIdTokenCredential)
           
           val data = Arguments.createMap().apply {
             putString("idToken", googleIdTokenCredential.idToken)
@@ -907,34 +904,83 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  private fun parseTokenExpiration(idToken: String) {
-    try {
-      val parts = idToken.split(".")
-      if (parts.size >= 2) {
-        val payload = String(Base64.decode(parts[1], Base64.URL_SAFE))
-        val json = JSONObject(payload)
-        val exp = json.optLong("exp", 0)
-        if (exp > 0) {
-          tokenExpiresAt = exp * 1000 // Convert to milliseconds
-        }
-      }
-    } catch (e: Exception) {
-      Log.w(NAME, "Failed to parse token expiration: " + (e.localizedMessage ?: "Unknown error"))
+  /**
+   * Build the user object returned to JS.
+   *
+   * `id` is the ID token's `sub` claim: Google's stable, unique account
+   * identifier. `GoogleIdTokenCredential.id` is the email address (and is
+   * deprecated for that reason), so it is only a last resort.
+   */
+  private fun buildUserMap(credential: GoogleIdTokenCredential): WritableMap {
+    val claims = decodeIdTokenPayload(credential.idToken)
+    return Arguments.createMap().apply {
+      putString("id", claims?.optNonEmptyString("sub") ?: credential.id)
+      putString("name", credential.displayName)
+      putString("email", claims?.optNonEmptyString("email") ?: credential.id)
+      putString("photo", credential.profilePictureUri?.toString())
+      putString("familyName", credential.familyName)
+      putString("givenName", credential.givenName)
     }
   }
 
-  private fun extractEmailFromIdToken(idToken: String): String? {
-    try {
+  /**
+   * Rebuild the user object from a stored ID token. Used when restoring a
+   * session, so that sessions saved by older versions (which stored the email
+   * as `id`) also get the stable `sub` identifier.
+   */
+  private fun buildUserMapFromIdToken(idToken: String): WritableMap? {
+    val claims = decodeIdTokenPayload(idToken) ?: return null
+    val subject = claims.optNonEmptyString("sub") ?: return null
+    return Arguments.createMap().apply {
+      putString("id", subject)
+      putString("name", claims.optNonEmptyString("name"))
+      putString("email", claims.optNonEmptyString("email"))
+      putString("photo", claims.optNonEmptyString("picture"))
+      putString("familyName", claims.optNonEmptyString("family_name"))
+      putString("givenName", claims.optNonEmptyString("given_name"))
+    }
+  }
+
+  private fun JSONObject.optNonEmptyString(name: String): String? {
+    if (isNull(name)) return null
+    return optString(name, "").takeIf { it.isNotEmpty() }
+  }
+
+  /**
+   * Decode the payload (claims) of a JWT without verifying it. The token comes
+   * straight from Google Play services; this is only used to read claims.
+   */
+  private fun decodeIdTokenPayload(idToken: String): JSONObject? {
+    return try {
       val parts = idToken.split(".")
-      if (parts.size >= 2) {
-        val payload = String(Base64.decode(parts[1], Base64.URL_SAFE))
-        val json = JSONObject(payload)
-        return json.optString("email", null)
+      if (parts.size < 2) {
+        null
+      } else {
+        val payload = String(
+          Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP),
+          Charsets.UTF_8
+        )
+        JSONObject(payload)
       }
     } catch (e: Exception) {
-      Log.w(NAME, "Failed to extract email from ID token: " + (e.localizedMessage ?: "Unknown error"))
+      Log.w(NAME, "Failed to decode ID token payload: " + (e.localizedMessage ?: "Unknown error"))
+      null
     }
-    return null
+  }
+
+  private fun parseTokenExpiration(idToken: String) {
+    val exp = decodeIdTokenPayload(idToken)?.optLong("exp", 0) ?: 0
+    if (exp > 0) {
+      tokenExpiresAt = exp * 1000 // Convert to milliseconds
+    }
+  }
+
+  private fun userMapToJson(userInfo: ReadableMap): String {
+    return JSONObject().apply {
+      for (key in USER_FIELDS) {
+        put(key, userInfo.getString(key) ?: JSONObject.NULL)
+      }
+    }.toString()
   }
 
   // MARK: - Secure Credential Storage
@@ -944,7 +990,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       securePrefs.edit().apply {
         if (idToken != null) putString(PREF_ID_TOKEN, idToken) else remove(PREF_ID_TOKEN)
         if (accessToken != null) putString(PREF_ACCESS_TOKEN, accessToken) else remove(PREF_ACCESS_TOKEN)
-        if (userInfo != null) putString(PREF_USER_INFO, userInfo.toString()) else remove(PREF_USER_INFO)
+        if (userInfo != null) putString(PREF_USER_INFO, userMapToJson(userInfo)) else remove(PREF_USER_INFO)
         if (expiresAt != null) putLong(PREF_TOKEN_EXPIRES_AT, expiresAt) else remove(PREF_TOKEN_EXPIRES_AT)
         putBoolean(PREF_IS_SIGNED_IN, idToken != null)
         apply()
@@ -966,17 +1012,16 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         cachedAccessToken = securePrefs.getString(PREF_ACCESS_TOKEN, null)
         tokenExpiresAt = securePrefs.getLong(PREF_TOKEN_EXPIRES_AT, 0).takeIf { it > 0 }
         
+        // Prefer the ID token: it always carries the stable `sub` id, also for
+        // sessions stored by older versions. Fall back to the stored profile.
         val userInfoJson = securePrefs.getString(PREF_USER_INFO, null)
-        cachedUserInfo = userInfoJson?.let {
+        cachedUserInfo = cachedIdToken?.let { buildUserMapFromIdToken(it) } ?: userInfoJson?.let {
           try {
             val jsonObject = JSONObject(it)
             Arguments.createMap().apply {
-              if (jsonObject.has("id")) putString("id", jsonObject.getString("id"))
-              if (jsonObject.has("name")) putString("name", jsonObject.getString("name"))
-              if (jsonObject.has("email")) putString("email", jsonObject.getString("email"))
-              if (jsonObject.has("photo")) putString("photo", jsonObject.getString("photo"))
-              if (jsonObject.has("familyName")) putString("familyName", jsonObject.getString("familyName"))
-              if (jsonObject.has("givenName")) putString("givenName", jsonObject.getString("givenName"))
+              for (key in USER_FIELDS) {
+                putString(key, jsonObject.optNonEmptyString(key))
+              }
             }
           } catch (e: Exception) {
             Log.w("GoogleAuth", "Failed to parse cached user info: " + (e.localizedMessage ?: "Unknown error"))
@@ -1023,5 +1068,12 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     private const val PREF_USER_INFO = "user_info"
     private const val PREF_TOKEN_EXPIRES_AT = "token_expires_at"
     private const val PREF_IS_SIGNED_IN = "is_signed_in"
+    private val USER_FIELDS = listOf("id", "name", "email", "photo", "familyName", "givenName")
   }
+
+  /** Silent sign-in found no account that has already authorized this app. */
+  private class NoSavedCredentialException : Exception("No saved credential found")
+
+  /** The OAuth client / SHA-1 setup in Google Cloud Console is wrong. */
+  private class DeveloperConfigurationException(message: String, cause: Throwable) : Exception(message, cause)
 }
