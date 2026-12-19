@@ -231,6 +231,20 @@ class GoogleAuth: NSObject {
 
     @objc
     func requestAuthorization(_ params: [String: Any], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        // The revoke flag lives on the main queue, and every path below,
+        // including the one that needs no consent screen, has to respect it.
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async {
+                self.requestAuthorization(params, resolve: resolve, reject: reject)
+            }
+            return
+        }
+
+        guard !isRevokingAccess else {
+            reject("IN_PROGRESS", "Access is being revoked. Request authorization again once revokeAccess() has settled", nil)
+            return
+        }
+
         let requestedScopes = ((params["scopes"] as? [Any]) ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
         guard !requestedScopes.isEmpty else {
             reject("INVALID_SCOPES_TYPE", "requestAuthorization needs a non-empty array of scope strings", nil)
@@ -264,8 +278,8 @@ class GoogleAuth: NSObject {
                 return
             }
 
-            guard !self.isInteractiveFlowActive else {
-                reject("IN_PROGRESS", "Another sign-in or authorization request is already in progress", nil)
+            guard !self.isInteractiveFlowActive, !self.isRevokingAccess else {
+                reject("IN_PROGRESS", "Another sign-in, authorization or revoke request is already in progress", nil)
                 return
             }
             self.isInteractiveFlowActive = true
