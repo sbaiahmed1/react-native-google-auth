@@ -10,6 +10,11 @@
       "types": "./lib/typescript/src/index.d.ts",
       "default": "./lib/module/index.js"
     },
+    "./jest-setup": "./jest/setup.js",
+    "./jest-mock": {
+      "types": "./jest/mock.d.ts",
+      "default": "./jest/mock.js"
+    },
     "./app.plugin.js": "./app.plugin.js",
     "./package.json": "./package.json"
   },
@@ -20,6 +25,7 @@
     "ios",
     "cpp",
     "app.plugin.js",
+    "jest",
     "plugin/build",
     "*.podspec",
     "react-native.config.js",
