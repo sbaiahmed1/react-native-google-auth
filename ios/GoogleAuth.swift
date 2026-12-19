@@ -108,7 +108,8 @@ class GoogleAuth: NSObject {
     // MARK: - Sign-in Methods
     
     @objc
-    func signIn(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func signIn(_ options: [String: Any], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        let nonce = GoogleAuth.nonce(from: options)
         guard isConfigured else {
             reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in", nil)
             return
@@ -124,14 +125,15 @@ class GoogleAuth: NSObject {
 
             // Silent mode: only restore a previous sign-in, never show UI
             if self.signInMode == "silent" {
-                self.restoreSignIn(resolve: promise.resolve, reject: promise.reject)
+                self.restoreSignIn(nonce: nonce, resolve: promise.resolve, reject: promise.reject)
                 return
             }
 
-            // Interactive mode or forceAccountPicker: skip the restore and show the account picker
-            if self.forceAccountPicker || self.signInMode == "interactive" {
+            // Interactive mode or forceAccountPicker: skip the restore and show the account picker.
+            // The same goes for a nonce: a restored ID token cannot carry a new one.
+            if self.forceAccountPicker || self.signInMode == "interactive" || nonce != nil {
                 print("GoogleAuth: skipping silent sign-in, showing the account picker")
-                self.performInteractiveSignIn(presentingViewController: presentingViewController, resolve: promise.resolve, reject: promise.reject)
+                self.performInteractiveSignIn(presentingViewController: presentingViewController, nonce: nonce, resolve: promise.resolve, reject: promise.reject)
                 return
             }
 
@@ -143,7 +145,7 @@ class GoogleAuth: NSObject {
                     self.handleSignInSuccess(user: user, resolve: promise.resolve, reject: promise.reject)
                 } else {
                     // No previous sign-in, show interactive sign-in
-                    self.performInteractiveSignIn(presentingViewController: presentingViewController, resolve: promise.resolve, reject: promise.reject)
+                    self.performInteractiveSignIn(presentingViewController: presentingViewController, nonce: nil, resolve: promise.resolve, reject: promise.reject)
                 }
             }
         }
@@ -151,28 +153,29 @@ class GoogleAuth: NSObject {
     
     /// Restore the previous sign-in without showing any UI.
     @objc
-    func signInSilently(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func signInSilently(_ options: [String: Any], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
         guard isConfigured else {
             reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in", nil)
             return
         }
 
+        let nonce = GoogleAuth.nonce(from: options)
         DispatchQueue.main.async {
             guard let promise = self.reserve(.signIn, resolve: resolve, reject: reject) else { return }
-            self.restoreSignIn(resolve: promise.resolve, reject: promise.reject)
+            self.restoreSignIn(nonce: nonce, resolve: promise.resolve, reject: promise.reject)
         }
     }
 
     /// Show the Google sign-in screen for a first sign-in.
     @objc
-    func createAccount(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-        presentInteractiveSignIn(resolve: resolve, reject: reject)
+    func createAccount(_ options: [String: Any], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        presentInteractiveSignIn(nonce: GoogleAuth.nonce(from: options), resolve: resolve, reject: reject)
     }
 
     /// Show the Google sign-in screen, for a button tap.
     @objc
-    func presentSignIn(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-        presentInteractiveSignIn(resolve: resolve, reject: reject)
+    func presentSignIn(_ options: [String: Any], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        presentInteractiveSignIn(nonce: GoogleAuth.nonce(from: options), resolve: resolve, reject: reject)
     }
 
     @objc
@@ -216,7 +219,13 @@ class GoogleAuth: NSObject {
         )
     }
 
-    private func presentInteractiveSignIn(resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    /// The nonce of a sign-in call, or nil when none was given.
+    private static func nonce(from options: [String: Any]) -> String? {
+        guard let nonce = options["nonce"] as? String, !nonce.isEmpty else { return nil }
+        return nonce
+    }
+
+    private func presentInteractiveSignIn(nonce: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
         guard isConfigured else {
             reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in", nil)
             return
@@ -229,13 +238,25 @@ class GoogleAuth: NSObject {
                 promise.reject("NO_VIEW_CONTROLLER", "No presenting view controller found", nil)
                 return
             }
-            self.performInteractiveSignIn(presentingViewController: presentingViewController, resolve: promise.resolve, reject: promise.reject)
+            self.performInteractiveSignIn(presentingViewController: presentingViewController, nonce: nonce, resolve: promise.resolve, reject: promise.reject)
         }
     }
 
     /// Restore the previous sign-in. "Nobody has signed in yet" is a result,
     /// not an error. The caller holds the session reservation.
-    private func restoreSignIn(resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    ///
+    /// A restored session returns the ID token Google issued earlier, which
+    /// cannot carry a new nonce. With a nonce there is therefore nothing to
+    /// restore, and the caller goes on to an interactive sign-in.
+    private func restoreSignIn(nonce: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        guard nonce == nil else {
+            resolve([
+                "type": "noSavedCredentialFound",
+                "data": NSNull()
+            ])
+            return
+        }
+
         GIDSignIn.sharedInstance.restorePreviousSignIn { [weak self] user, error in
             guard let self = self else { return }
             if let user = user, error == nil {
@@ -255,16 +276,14 @@ class GoogleAuth: NSObject {
     }
 
     /// Show the Google sign-in screen. The caller holds the session reservation.
-    private func performInteractiveSignIn(presentingViewController: UIViewController, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-        // Use configured scopes if available
-        if !configuredScopes.isEmpty {
-            GIDSignIn.sharedInstance.signIn(withPresenting: presentingViewController, hint: nil, additionalScopes: configuredScopes) { [weak self] result, error in
-                self?.handleSignInResult(result: result, error: error, resolve: resolve, reject: reject)
-            }
-        } else {
-            GIDSignIn.sharedInstance.signIn(withPresenting: presentingViewController) { [weak self] result, error in
-                self?.handleSignInResult(result: result, error: error, resolve: resolve, reject: reject)
-            }
+    private func performInteractiveSignIn(presentingViewController: UIViewController, nonce: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+        GIDSignIn.sharedInstance.signIn(
+            withPresenting: presentingViewController,
+            hint: nil,
+            additionalScopes: configuredScopes.isEmpty ? nil : configuredScopes,
+            nonce: nonce
+        ) { [weak self] result, error in
+            self?.handleSignInResult(result: result, error: error, resolve: resolve, reject: reject)
         }
     }
     

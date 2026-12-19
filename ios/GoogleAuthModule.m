@@ -36,53 +36,49 @@ RCT_EXPORT_METHOD(configure:(NSDictionary *)params
 
 // MARK: - Sign-in Methods
 
-RCT_EXPORT_METHOD(signIn:(RCTPromiseResolveBlock)resolve
-                  reject:(RCTPromiseRejectBlock)reject) {
-    Class GoogleAuthClass = NSClassFromString(@"GoogleAuth");
-    if (GoogleAuthClass) {
-        id googleAuth = [GoogleAuthClass performSelector:@selector(shared)];
-        if ([googleAuth respondsToSelector:@selector(signIn:reject:)]) {
-            [googleAuth performSelector:@selector(signIn:reject:) withObject:resolve withObject:reject];
-        }
-    }
-}
-
-
-
-RCT_EXPORT_METHOD(signInSilently:(RCTPromiseResolveBlock)resolve
-                  reject:(RCTPromiseRejectBlock)reject) {
+// Sign-in methods that take an options dictionary share this bridge call.
+static void GoogleAuthInvokeSignIn(SEL selector, NSDictionary *options,
+                                   RCTPromiseResolveBlock resolve, RCTPromiseRejectBlock reject) {
     Class GoogleAuthClass = NSClassFromString(@"GoogleAuth");
     id googleAuth = GoogleAuthClass ? [GoogleAuthClass performSelector:@selector(shared)] : nil;
-    SEL selector = @selector(signInSilently:reject:);
     if (![googleAuth respondsToSelector:selector]) {
         reject(@"SIGN_IN_ERROR", @"GoogleAuth native implementation is not available", nil);
         return;
     }
-    [googleAuth performSelector:selector withObject:resolve withObject:reject];
+
+    NSDictionary *params = options ?: @{};
+    NSMethodSignature *signature = [googleAuth methodSignatureForSelector:selector];
+    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+    [invocation setTarget:googleAuth];
+    [invocation setSelector:selector];
+    [invocation setArgument:&params atIndex:2];
+    [invocation setArgument:&resolve atIndex:3];
+    [invocation setArgument:&reject atIndex:4];
+    [invocation invoke];
 }
 
-RCT_EXPORT_METHOD(createAccount:(RCTPromiseResolveBlock)resolve
+RCT_EXPORT_METHOD(signIn:(NSDictionary *)options
+                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
-    Class GoogleAuthClass = NSClassFromString(@"GoogleAuth");
-    id googleAuth = GoogleAuthClass ? [GoogleAuthClass performSelector:@selector(shared)] : nil;
-    SEL selector = @selector(createAccount:reject:);
-    if (![googleAuth respondsToSelector:selector]) {
-        reject(@"SIGN_IN_ERROR", @"GoogleAuth native implementation is not available", nil);
-        return;
-    }
-    [googleAuth performSelector:selector withObject:resolve withObject:reject];
+    GoogleAuthInvokeSignIn(@selector(signIn:resolve:reject:), options, resolve, reject);
 }
 
-RCT_EXPORT_METHOD(presentSignIn:(RCTPromiseResolveBlock)resolve
+RCT_EXPORT_METHOD(signInSilently:(NSDictionary *)options
+                  resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
-    Class GoogleAuthClass = NSClassFromString(@"GoogleAuth");
-    id googleAuth = GoogleAuthClass ? [GoogleAuthClass performSelector:@selector(shared)] : nil;
-    SEL selector = @selector(presentSignIn:reject:);
-    if (![googleAuth respondsToSelector:selector]) {
-        reject(@"SIGN_IN_ERROR", @"GoogleAuth native implementation is not available", nil);
-        return;
-    }
-    [googleAuth performSelector:selector withObject:resolve withObject:reject];
+    GoogleAuthInvokeSignIn(@selector(signInSilently:resolve:reject:), options, resolve, reject);
+}
+
+RCT_EXPORT_METHOD(createAccount:(NSDictionary *)options
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    GoogleAuthInvokeSignIn(@selector(createAccount:resolve:reject:), options, resolve, reject);
+}
+
+RCT_EXPORT_METHOD(presentSignIn:(NSDictionary *)options
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    GoogleAuthInvokeSignIn(@selector(presentSignIn:resolve:reject:), options, resolve, reject);
 }
 
 RCT_EXPORT_METHOD(hasPreviousSignIn:(RCTPromiseResolveBlock)resolve

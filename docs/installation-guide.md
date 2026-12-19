@@ -56,6 +56,13 @@ For React Native 0.60+, the package will be auto-linked. No manual linking requi
 
 ### 1. Install iOS Dependencies
 
+The library uses GoogleSignIn 9 or later. In a static-library project (the React Native default), add these lines inside your app target in `ios/Podfile` first. They are not needed with `use_frameworks!`, and the Expo config plugin adds them for you.
+
+```ruby
+pod 'GoogleUtilities', :modular_headers => true
+pod 'RecaptchaInterop', :modular_headers => true
+```
+
 ```bash
 cd ios && pod install && cd ..
 ```

@@ -227,20 +227,21 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
 
   // MARK: - Sign-in Methods
 
-  override fun signIn(promise: Promise) {
+  override fun signIn(options: ReadableMap, promise: Promise) {
+    val nonce = nonceFrom(options)
     launchSignIn(promise) { activity ->
       when (credentialManagerMode) {
         // Silent mode only - no fallback to interactive
-        "silent" -> silentSignInResult(activity, autoSelect = false)
+        "silent" -> silentSignInResult(activity, autoSelect = false, nonce = nonce)
         // Interactive mode only - always show account picker
-        "interactive" -> performInteractiveSignIn(activity)
+        "interactive" -> performInteractiveSignIn(activity, nonce)
         else -> {
           // Auto mode (default) - try silent first, fallback to interactive
           try {
-            performSilentSignIn(activity)
+            performSilentSignIn(activity, nonce = nonce)
           } catch (e: Exception) {
             Log.d("GoogleAuth", "Silent sign-in failed, trying interactive: " + (e.localizedMessage ?: "Unknown error"))
-            performInteractiveSignIn(activity)
+            performInteractiveSignIn(activity, nonce)
           }
         }
       }
@@ -248,18 +249,29 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   }
 
   /** Sign in an account that already authorized this app, without the account picker. */
-  override fun signInSilently(promise: Promise) {
-    launchSignIn(promise) { activity -> silentSignInResult(activity, autoSelect = true) }
+  override fun signInSilently(options: ReadableMap, promise: Promise) {
+    val nonce = nonceFrom(options)
+    launchSignIn(promise) { activity -> silentSignInResult(activity, autoSelect = true, nonce = nonce) }
   }
 
   /** Offer every Google account on the device in the bottom sheet, for a first sign-in. */
-  override fun createAccount(promise: Promise) {
-    launchSignIn(promise) { activity -> performCreateAccount(activity) }
+  override fun createAccount(options: ReadableMap, promise: Promise) {
+    val nonce = nonceFrom(options)
+    launchSignIn(promise) { activity -> performCreateAccount(activity, nonce) }
   }
 
   /** Show the Sign in with Google dialog, for a button tap. */
-  override fun presentSignIn(promise: Promise) {
-    launchSignIn(promise) { activity -> performInteractiveSignIn(activity) }
+  override fun presentSignIn(options: ReadableMap, promise: Promise) {
+    val nonce = nonceFrom(options)
+    launchSignIn(promise) { activity -> performInteractiveSignIn(activity, nonce) }
+  }
+
+  /** The nonce of a sign-in call, or null when none was given. */
+  private fun nonceFrom(options: ReadableMap): String? {
+    if (!options.hasKey("nonce") || options.getType("nonce") != ReadableType.String) {
+      return null
+    }
+    return options.getString("nonce")?.takeIf { it.isNotEmpty() }
   }
 
   override fun hasPreviousSignIn(promise: Promise) {
@@ -323,9 +335,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
    * A silent sign-in as a result: "nobody has signed in yet" and "the user
    * dismissed the sheet" are outcomes, not errors.
    */
-  private suspend fun silentSignInResult(activity: Activity, autoSelect: Boolean): WritableMap {
+  private suspend fun silentSignInResult(activity: Activity, autoSelect: Boolean, nonce: String?): WritableMap {
     return try {
-      performSilentSignIn(activity, autoSelect)
+      performSilentSignIn(activity, autoSelect, nonce)
     } catch (e: NoSavedCredentialException) {
       Log.d("GoogleAuth", "Silent sign-in found no saved credential")
       noSavedCredentialFoundMap()
@@ -1128,12 +1140,16 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     throw Exception("$operationName failed after $maxRetries retries")
   }
 
-  private suspend fun performSilentSignIn(activity: Activity, autoSelect: Boolean = false): WritableMap {
+  private suspend fun performSilentSignIn(
+    activity: Activity,
+    autoSelect: Boolean = false,
+    nonce: String? = null
+  ): WritableMap {
     return withContext(Dispatchers.IO) {
       try {
         executeWithRetry(maxRetries = 2, operationName = "silent sign-in") {
           val clientId = getClientId() ?: throw IllegalStateException("No client ID available")
-          val googleIdOption = SignInRequests.authorizedAccountsOption(clientId, autoSelect)
+          val googleIdOption = SignInRequests.authorizedAccountsOption(clientId, autoSelect, nonce)
 
           val request = GetCredentialRequest.Builder()
             .addCredentialOption(googleIdOption)
@@ -1163,12 +1179,12 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
    * Bottom sheet listing every Google account on the device, including the
    * ones that never signed in to this app.
    */
-  private suspend fun performCreateAccount(activity: Activity): WritableMap {
+  private suspend fun performCreateAccount(activity: Activity, nonce: String?): WritableMap {
     return withContext(Dispatchers.IO) {
       try {
         executeWithRetry(maxRetries = 1, operationName = "create account") {
           val clientId = getClientId() ?: throw IllegalStateException("No client ID available")
-          val googleIdOption = SignInRequests.allAccountsOption(clientId)
+          val googleIdOption = SignInRequests.allAccountsOption(clientId, nonce)
 
           val request = GetCredentialRequest.Builder()
             .addCredentialOption(googleIdOption)
@@ -1199,7 +1215,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  private suspend fun performInteractiveSignIn(activity: Activity): WritableMap {
+  private suspend fun performInteractiveSignIn(activity: Activity, nonce: String?): WritableMap {
     return withContext(Dispatchers.IO) {
       try {
         executeWithRetry(maxRetries = 1, operationName = "interactive sign-in") {
@@ -1211,6 +1227,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           hostedDomain?.let { domain ->
             signInWithGoogleOptionBuilder.setHostedDomainFilter(domain)
           }
+
+          nonce?.let { signInWithGoogleOptionBuilder.setNonce(it) }
           
           // Note: GetSignInWithGoogleOption.Builder does not support setting scopes directly
           // Scopes are handled through the Google ID token and OAuth flow

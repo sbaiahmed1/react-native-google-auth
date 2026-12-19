@@ -1,6 +1,7 @@
 import NativeGoogleAuth from './NativeGoogleAuth';
 import type {
   ConfigureParams,
+  SignInOptions,
   User,
   SignInResponse,
   NoSavedCredentialFound,
@@ -75,9 +76,38 @@ const handleError = (error: any, operation: string) => {
   throw error;
 };
 
+// Only known options reach native code, and a nonce has to be usable.
+const toNativeSignInOptions = (options?: SignInOptions): SignInOptions => {
+  const nonce = options?.nonce;
+  if (nonce === undefined || nonce === null) {
+    return {};
+  }
+  if (typeof nonce !== 'string' || nonce.length === 0) {
+    throw createErrorResponse(
+      GoogleAuthErrorCodes.INVALID_NONCE,
+      'nonce must be a non-empty string'
+    );
+  }
+  return { nonce };
+};
+
+const withSignInOptions = <T,>(
+  options: SignInOptions | undefined,
+  call: (nativeOptions: SignInOptions) => Promise<T>
+): Promise<T> => {
+  let nativeOptions: SignInOptions;
+  try {
+    nativeOptions = toNativeSignInOptions(options);
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  return call(nativeOptions);
+};
+
 // Export types
 export type {
   ConfigureParams,
+  SignInOptions,
   User,
   SignInResponse,
   NoSavedCredentialFound,
@@ -140,8 +170,10 @@ export const GoogleAuth = {
    * control over each step, use `signInSilently()`, `createAccount()` and
    * `presentSignIn()`.
    */
-  signIn: (): Promise<OneTapResponse> => {
-    return NativeGoogleAuth.signIn();
+  signIn: (options?: SignInOptions): Promise<OneTapResponse> => {
+    return withSignInOptions(options, (nativeOptions) =>
+      NativeGoogleAuth.signIn(nativeOptions)
+    );
   },
 
   /**
@@ -152,8 +184,10 @@ export const GoogleAuth = {
    * Android, Google shows a sheet when several accounts signed in to the app,
    * and dismissing it resolves `cancelled`. iOS never shows UI.
    */
-  signInSilently: (): Promise<OneTapResponse> => {
-    return NativeGoogleAuth.signInSilently();
+  signInSilently: (options?: SignInOptions): Promise<OneTapResponse> => {
+    return withSignInOptions(options, (nativeOptions) =>
+      NativeGoogleAuth.signInSilently(nativeOptions)
+    );
   },
 
   /**
@@ -166,8 +200,10 @@ export const GoogleAuth = {
    * times: fall back to `presentSignIn()`. On iOS it shows the Google sign-in
    * screen, like `presentSignIn()`.
    */
-  createAccount: (): Promise<OneTapResponse> => {
-    return NativeGoogleAuth.createAccount();
+  createAccount: (options?: SignInOptions): Promise<OneTapResponse> => {
+    return withSignInOptions(options, (nativeOptions) =>
+      NativeGoogleAuth.createAccount(nativeOptions)
+    );
   },
 
   /**
@@ -175,8 +211,10 @@ export const GoogleAuth = {
    * sign-in button. On Android the dialog also lets the user add a Google
    * account to the device.
    */
-  presentSignIn: (): Promise<ExplicitSignInResponse> => {
-    return NativeGoogleAuth.presentSignIn();
+  presentSignIn: (options?: SignInOptions): Promise<ExplicitSignInResponse> => {
+    return withSignInOptions(options, (nativeOptions) =>
+      NativeGoogleAuth.presentSignIn(nativeOptions)
+    );
   },
 
   /**

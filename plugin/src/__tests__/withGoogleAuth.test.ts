@@ -12,6 +12,8 @@ import withGoogleAuth, {
   ANDROID_WEB_CLIENT_ID_RESOURCE,
   IOS_GENERATED_MARKER_KEY,
   copyGoogleServicesJson,
+  addModularHeadersToPodfile,
+  PODFILE_MODULAR_HEADERS_MARKER,
   updateAndroidWebClientId,
   updateServerClientId,
   getUrlSchemeFromClientId,
@@ -359,6 +361,45 @@ describe('copyGoogleServicesJson', () => {
     const inPlace = writeFile('android/app/google-services.json', '{}');
     expect(copyGoogleServicesJson(inPlace, androidRoot)).toBe(inPlace);
     expect(fs.readFileSync(inPlace, 'utf8')).toBe('{}');
+  });
+});
+
+describe('addModularHeadersToPodfile', () => {
+  const podfile = [
+    "platform :ios, '15.1'",
+    '',
+    "target 'MyApp' do",
+    '  use_expo_modules!',
+    '',
+    "  target 'MyAppTests' do",
+    '    inherit! :complete',
+    '  end',
+    'end',
+    '',
+  ].join('\n');
+
+  it('declares the pods with modular headers inside the app target', () => {
+    const updated = addModularHeadersToPodfile(podfile)!;
+
+    expect(updated.split('\n').slice(2, 7)).toEqual([
+      "target 'MyApp' do",
+      `  ${PODFILE_MODULAR_HEADERS_MARKER}`,
+      "  pod 'GoogleUtilities', :modular_headers => true",
+      "  pod 'RecaptchaInterop', :modular_headers => true",
+      '  use_expo_modules!',
+    ]);
+  });
+
+  it('changes nothing on a second run', () => {
+    const once = addModularHeadersToPodfile(podfile)!;
+
+    expect(addModularHeadersToPodfile(once)).toBe(once);
+  });
+
+  it('returns undefined when the Podfile has no target', () => {
+    expect(
+      addModularHeadersToPodfile("platform :ios, '15.1'\n")
+    ).toBeUndefined();
   });
 });
 

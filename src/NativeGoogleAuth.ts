@@ -139,6 +139,20 @@ export interface ConfigureParams {
   credentialManagerMode?: 'silent' | 'interactive' | 'auto';
 }
 
+export interface SignInOptions {
+  /**
+   * A nonce to put in the ID token (its `nonce` claim), which your backend
+   * checks to make sure the token was issued for this sign-in. Pass the value
+   * your auth provider expects: some want the raw nonce, others its SHA-256
+   * hash.
+   *
+   * On iOS a restored session cannot carry a new nonce. With a nonce,
+   * `signInSilently()` resolves `noSavedCredentialFound` and `signIn()` shows
+   * the sign-in screen.
+   */
+  nonce?: string;
+}
+
 export interface User {
   /**
    * Google's stable, unique identifier for the account (the `sub` claim of
@@ -244,10 +258,10 @@ export interface Spec extends TurboModule {
   configure(params: ConfigureParams): Promise<void>;
 
   // Sign-in methods
-  signIn(): Promise<OneTapResponse>;
-  signInSilently(): Promise<OneTapResponse>;
-  createAccount(): Promise<OneTapResponse>;
-  presentSignIn(): Promise<ExplicitSignInResponse>;
+  signIn(options: SignInOptions): Promise<OneTapResponse>;
+  signInSilently(options: SignInOptions): Promise<OneTapResponse>;
+  createAccount(options: SignInOptions): Promise<OneTapResponse>;
+  presentSignIn(options: SignInOptions): Promise<ExplicitSignInResponse>;
   hasPreviousSignIn(): Promise<boolean>;
 
   // Sign-out

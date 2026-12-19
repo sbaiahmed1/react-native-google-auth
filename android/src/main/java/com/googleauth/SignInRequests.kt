@@ -14,20 +14,26 @@ internal object SignInRequests {
    * Accounts that already signed in to this app. With [autoSelect] and a
    * single such account, Google signs in without showing the sheet.
    */
-  fun authorizedAccountsOption(serverClientId: String, autoSelect: Boolean): GetGoogleIdOption {
+  fun authorizedAccountsOption(
+    serverClientId: String,
+    autoSelect: Boolean,
+    nonce: String? = null
+  ): GetGoogleIdOption {
     return GetGoogleIdOption.Builder()
       .setServerClientId(serverClientId)
       .setFilterByAuthorizedAccounts(true)
       .setAutoSelectEnabled(autoSelect)
+      .setNonce(nonce)
       .build()
   }
 
   /** Every Google account on the device, for a first sign-in. Never automatic. */
-  fun allAccountsOption(serverClientId: String): GetGoogleIdOption {
+  fun allAccountsOption(serverClientId: String, nonce: String? = null): GetGoogleIdOption {
     return GetGoogleIdOption.Builder()
       .setServerClientId(serverClientId)
       .setFilterByAuthorizedAccounts(false)
       .setAutoSelectEnabled(false)
+      .setNonce(nonce)
       .build()
   }
 

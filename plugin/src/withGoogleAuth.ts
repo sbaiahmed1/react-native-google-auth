@@ -446,6 +446,70 @@ const withGoogleServicesJsonCopy: ConfigPlugin<Options> = (config, options) => {
   ]);
 };
 
+export const PODFILE_MODULAR_HEADERS_MARKER =
+  '# react-native-google-auth: module maps for GoogleSignIn dependencies';
+
+const MODULAR_HEADER_PODS = ['GoogleUtilities', 'RecaptchaInterop'];
+
+/**
+ * GoogleSignIn 9+ depends on AppCheckCore, a Swift pod. When pods are built as
+ * static libraries, CocoaPods refuses to install it unless its Objective-C
+ * dependencies generate module maps. Declare them with modular headers inside
+ * the app target. Returns the Podfile unchanged when the lines are already
+ * there, and undefined when no target block was found.
+ */
+export const addModularHeadersToPodfile = (
+  podfile: string
+): string | undefined => {
+  if (podfile.includes(PODFILE_MODULAR_HEADERS_MARKER)) {
+    return podfile;
+  }
+  const target = /^([ \t]*)target\s+['"][^'"]+['"]\s+do[ \t]*$/m.exec(podfile);
+  if (!target) {
+    return undefined;
+  }
+  const indent = `${target[1]}  `;
+  const lines = [
+    `${indent}${PODFILE_MODULAR_HEADERS_MARKER}`,
+    ...MODULAR_HEADER_PODS.map(
+      (pod) => `${indent}pod '${pod}', :modular_headers => true`
+    ),
+  ];
+  const insertAt = target.index + target[0].length;
+  return `${podfile.slice(0, insertAt)}\n${lines.join('\n')}${podfile.slice(insertAt)}`;
+};
+
+/**
+ * iOS: make the GoogleSignIn dependencies installable as static libraries.
+ */
+const withGoogleSignInModularHeaders: ConfigPlugin = (config) => {
+  return withDangerousMod(config, [
+    'ios',
+    (iosConfig) => {
+      const podfilePath = path.join(
+        iosConfig.modRequest.platformProjectRoot,
+        'Podfile'
+      );
+      if (!fs.existsSync(podfilePath)) {
+        return iosConfig;
+      }
+      const podfile = fs.readFileSync(podfilePath, 'utf8');
+      const updated = addModularHeadersToPodfile(podfile);
+      if (updated === undefined) {
+        WarningAggregator.addWarningIOS(
+          pkg.name,
+          `Could not find the app target in ios/Podfile. Add these lines to it yourself: ${MODULAR_HEADER_PODS.map(
+            (pod) => `pod '${pod}', :modular_headers => true`
+          ).join(', ')}`
+        );
+      } else if (updated !== podfile) {
+        fs.writeFileSync(podfilePath, updated);
+      }
+      return iosConfig;
+    },
+  ]);
+};
+
 /**
  * Add the Google Sign-In URL scheme to the iOS Info.plist.
  */
@@ -483,6 +547,7 @@ const withGoogleAuth: ConfigPlugin<Options | void> = (config, props) => {
   validateOptions(options);
 
   config = withGoogleAuthIOS(config, options);
+  config = withGoogleSignInModularHeaders(config);
   config = withGoogleAuthAndroidStrings(config, options);
   config = withGoogleAuthAndroidManifest(config);
   config = withGoogleServicesJsonCopy(config, options);

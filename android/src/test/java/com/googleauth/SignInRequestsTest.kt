@@ -4,6 +4,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -35,6 +36,14 @@ class SignInRequestsTest {
     assertEquals(clientId, option.serverClientId)
     assertFalse(option.filterByAuthorizedAccounts)
     assertFalse(option.autoSelectEnabled)
+  }
+
+  @Test
+  fun theNonceIsPutInTheRequestOnlyWhenGiven() {
+    assertEquals("n-1", SignInRequests.authorizedAccountsOption(clientId, autoSelect = true, nonce = "n-1").nonce)
+    assertEquals("n-2", SignInRequests.allAccountsOption(clientId, nonce = "n-2").nonce)
+    assertNull(SignInRequests.authorizedAccountsOption(clientId, autoSelect = false).nonce)
+    assertNull(SignInRequests.allAccountsOption(clientId).nonce)
   }
 
   @Test

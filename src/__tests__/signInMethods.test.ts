@@ -21,6 +21,7 @@ jest.mock('../NativeGoogleAuth', () => ({
 
 import {
   GoogleAuth,
+  GoogleAuthErrorCodes,
   isNoSavedCredentialFoundResponse,
   isSuccessResponse,
 } from '../index';
@@ -78,6 +79,47 @@ describe('explicit sign-in methods', () => {
       : result;
 
     expect(isSuccessResponse(final)).toBe(true);
+  });
+
+  const signInMethods = [
+    'signIn',
+    'signInSilently',
+    'createAccount',
+    'presentSignIn',
+  ] as const;
+
+  it.each(signInMethods)(
+    '%s passes the nonce to native code',
+    async (method) => {
+      mockNative[method].mockResolvedValue(success);
+
+      await GoogleAuth[method]({ nonce: 'abc123' });
+
+      expect(mockNative[method]).toHaveBeenCalledWith({ nonce: 'abc123' });
+    }
+  );
+
+  it.each(signInMethods)(
+    '%s sends empty options when called without any',
+    async (method) => {
+      mockNative[method].mockResolvedValue(success);
+
+      await GoogleAuth[method]();
+      await GoogleAuth[method]({});
+      await GoogleAuth[method]({ unknown: true } as any);
+
+      expect(mockNative[method].mock.calls).toEqual([[{}], [{}], [{}]]);
+    }
+  );
+
+  it.each([
+    ['an empty nonce', ''],
+    ['a non-string nonce', 42],
+  ])('rejects %s without calling native code', async (_name, nonce) => {
+    await expect(
+      GoogleAuth.presentSignIn({ nonce } as any)
+    ).rejects.toMatchObject({ code: GoogleAuthErrorCodes.INVALID_NONCE });
+    expect(mockNative.presentSignIn).not.toHaveBeenCalled();
   });
 
   it('passes native rejections through', async () => {
