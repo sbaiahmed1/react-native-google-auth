@@ -17,11 +17,11 @@
     "check:dist": "node scripts/check-dist.mjs"
   },
   "dependencies": {
-    "@astrojs/markdown-remark": "7.2.1",
-    "@astrojs/mdx": "^7.0.2",
-    "@astrojs/sitemap": "^3.7.3",
+    "@astrojs/markdown-remark": "^7.4.0",
+    "@astrojs/mdx": "^8.2.0",
+    "@astrojs/sitemap": "^3.7.8",
     "@tailwindcss/vite": "^4.3.2",
-    "astro": "^7.0.7",
+    "astro": "^7.5.2",
     "tailwindcss": "^4.3.2"
   },
   "devDependencies": {
