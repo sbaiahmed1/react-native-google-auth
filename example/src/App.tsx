@@ -154,6 +154,9 @@ function Example() {
           androidClientId:
             '113079111701-d91tmclfhambj5f0ul3fk5t81opa6o79.apps.googleusercontent.com',
           scopes: [GoogleAuthScopes.EMAIL, GoogleAuthScopes.PROFILE],
+          // Turns on the browser sign-in for devices without Google Play services
+          androidBrowserClientId:
+            '113079111701-d5prah7tuib9jt47g1t948v9kn38l3gh.apps.googleusercontent.com',
         });
         const [currentUser, expired] = await Promise.all([
           GoogleAuth.getCurrentUser(),
