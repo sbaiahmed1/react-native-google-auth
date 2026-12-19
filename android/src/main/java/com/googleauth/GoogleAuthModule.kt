@@ -253,6 +253,15 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
                   putNull("data")
                 })
               }
+            } catch (e: GetCredentialCancellationException) {
+              // The user dismissed the sheet listing their authorized account
+              Log.d("GoogleAuth", "Silent sign-in was cancelled by the user")
+              withContext(Dispatchers.Main) {
+                promise.resolve(Arguments.createMap().apply {
+                  putString("type", "cancelled")
+                  putNull("data")
+                })
+              }
             } catch (e: DeveloperConfigurationException) {
               // Handled by the outer catch, which rejects with DEVELOPER_ERROR
               throw e

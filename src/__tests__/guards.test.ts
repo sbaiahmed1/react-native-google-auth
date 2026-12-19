@@ -56,12 +56,30 @@ describe('response type guards', () => {
     }
   });
 
-  it('narrow the type', () => {
-    const response: OneTapResponse = success;
+  // These helpers take an unresolved OneTapResponse. They only compile if
+  // each guard narrows the union: `data` is `null` on the other members, so
+  // `response.data.user` and the `null` assignments are type errors otherwise.
+  // `yarn typecheck` covers this file.
+  const describeResponse = (response: OneTapResponse): string => {
     if (isSuccessResponse(response)) {
-      expect(response.data.user.email).toBe('ada@example.com');
-    } else {
-      throw new Error('expected a success response');
+      return response.data.user.email;
     }
+    if (isCancelledResponse(response)) {
+      const data: null = response.data;
+      const type: 'cancelled' = response.type;
+      return `${type}:${data}`;
+    }
+    if (isNoSavedCredentialFoundResponse(response)) {
+      const data: null = response.data;
+      const type: 'noSavedCredentialFound' = response.type;
+      return `${type}:${data}`;
+    }
+    return 'unknown';
+  };
+
+  it('narrow an unresolved response in each branch', () => {
+    expect(describeResponse(success)).toBe('ada@example.com');
+    expect(describeResponse(cancelled)).toBe('cancelled:null');
+    expect(describeResponse(noCredential)).toBe('noSavedCredentialFound:null');
   });
 });
