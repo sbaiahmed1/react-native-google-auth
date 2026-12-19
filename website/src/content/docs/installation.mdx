@@ -1,0 +1,36 @@
+---
+title: Installation
+description: Requirements, and how to add react-native-google-auth to an app.
+group: Get started
+order: 1
+---
+
+`react-native-google-auth` adds Sign in with Google to a React Native or Expo app, on Android and iOS.
+
+## Requirements
+
+- Android 7.0 (API 24) or later, on a device with Google Play services.
+- iOS 15.1 or later with React Native 0.81. The library follows the minimum iOS version of your React Native version.
+- Expo SDK 52 or later for Expo apps. The library contains native code, so it doesn't run in Expo Go.
+
+## Install the package
+
+Install the package from npm:
+
+```bash
+npm install react-native-google-auth
+```
+
+With Expo:
+
+```bash
+npx expo install react-native-google-auth
+```
+
+## Set up your project
+
+The library needs client IDs from Google, and a few native settings. Follow these pages in order:
+
+1. [Create the client IDs](/react-native-google-auth/docs/client-ids) in the Google Cloud console.
+1. Set up your project: [Expo](/react-native-google-auth/docs/expo) or [React Native CLI](/react-native-google-auth/docs/react-native-cli).
+1. Sign in with the [quick start](/react-native-google-auth/docs/quick-start).

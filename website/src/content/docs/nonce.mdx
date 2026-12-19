@@ -1,0 +1,40 @@
+---
+title: Send a nonce
+description: Put a one-time value in the ID token, for Supabase, Firebase or your own backend.
+group: Guides
+order: 3
+---
+
+Pass a `nonce` to any sign-in method, and Google puts it in the ID token as the `nonce` claim. Your backend checks it to make sure the token was issued for this sign-in. Supabase and Firebase Authentication use it.
+
+## Pass the nonce
+
+```tsx
+const response = await GoogleAuth.presentSignIn({ nonce });
+```
+
+A nonce that isn't a non-empty string rejects with `INVALID_NONCE`.
+
+## Generate the nonce
+
+Generate the nonce with a cryptographically secure random source, such as `crypto.getRandomValues` from [react-native-get-random-values](https://github.com/LinusU/react-native-get-random-values) or `expo-crypto`. Don't build it from `Math.random()`.
+
+```tsx
+import 'react-native-get-random-values';
+
+const bytes = new Uint8Array(32);
+crypto.getRandomValues(bytes);
+const nonce = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+```
+
+Pass the value your auth provider expects in the token. Some compare the raw nonce, and others compare its SHA-256 hash.
+
+## Restored sessions on iOS
+
+On iOS, a restored session returns the ID token of the original sign-in, which can't contain a new nonce. With a nonce:
+
+- `signInSilently()` resolves `noSavedCredentialFound`.
+- `signIn()` shows the sign-in screen.
+- With `credentialManagerMode: 'silent'`, `signIn({ nonce })` doesn't show anything and resolves `noSavedCredentialFound`. Call `presentSignIn({ nonce })` instead.
+
+On Android, every sign-in method returns a new ID token with the nonce.

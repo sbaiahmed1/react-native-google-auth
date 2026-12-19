@@ -1,0 +1,39 @@
+---
+import type { FactRow } from '../content/props-data/types';
+
+interface Props {
+  /** The column titles. The first one is for the row labels. */
+  head: string[];
+  rows: FactRow[];
+}
+
+const { head, rows } = Astro.props;
+// Backtick spans in the data render as code.
+const inline = (text: string) => text.split('`').map((part, i) => ({ part, code: i % 2 === 1 }));
+---
+
+<div class="dt-wrap">
+  <table class="dt stack" data-table="fact" role="table">
+    <thead role="rowgroup">
+      <tr role="row">
+        {head.map((title) => <th scope="col" role="columnheader">{title}</th>)}
+      </tr>
+    </thead>
+    <tbody role="rowgroup">
+      {
+        rows.map((row) => (
+          <tr role="row">
+            <th scope="row" role="rowheader">
+              {inline(row.label).map(({ part, code }) => (code ? <code>{part}</code> : part))}
+            </th>
+            {row.cells.map((text, index) => (
+              <td role="cell" data-label={head[index + 1]} class={index > 0 ? 'muted' : undefined}>
+                {inline(text).map(({ part, code }) => (code ? <code>{part}</code> : part))}
+              </td>
+            ))}
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>

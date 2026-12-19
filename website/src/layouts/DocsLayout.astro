@@ -1,0 +1,100 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from './BaseLayout.astro';
+import DocsSidebar from '../components/DocsSidebar.astro';
+import { neighbours } from '../lib/docs-order';
+import { withBase } from '../lib/paths';
+
+interface Props {
+  title: string;
+  description: string;
+  currentId?: string;
+}
+
+const EDIT_BASE = 'https://github.com/sbaiahmed1/react-native-google-auth/edit/main/website/src/content/docs';
+
+const { title, description, currentId } = Astro.props;
+const entries = await getCollection('docs');
+const { prev, next } = currentId ? neighbours(entries, currentId) : { prev: undefined, next: undefined };
+---
+
+<BaseLayout title={title} description={description}>
+  {currentId && <link slot="head" rel="alternate" type="text/markdown" href={withBase(`/docs/${currentId}.md`)} />}
+  <div class="mx-auto flex max-w-6xl flex-col px-5 pt-8 pb-20 sm:px-8 lg:flex-row lg:gap-12 lg:pt-12">
+    <DocsSidebar entries={entries} currentId={currentId} />
+
+    <div class="min-w-0 flex-1">
+      <div class="max-w-[760px]">
+        <article class="prose-docs" data-pagefind-body>
+          <slot />
+        </article>
+
+        {
+          currentId && (
+            <p class="mt-14 text-[15px]">
+              <a href={`${EDIT_BASE}/${currentId}.mdx`} class="font-medium text-ink-2 underline underline-offset-4 hover:text-ink">
+                Edit this page on GitHub
+              </a>
+            </p>
+          )
+        }
+
+        {
+          (prev || next) && (
+            <nav aria-label="Previous and next pages" class="mt-8 grid gap-3 sm:grid-cols-2">
+              {prev ? (
+                <a href={withBase(`/docs/${prev.id}`)} class="pager">
+                  <span class="block text-[13px] text-ink-2">Previous</span>
+                  <span class="block font-semibold text-ink">{prev.data.title}</span>
+                </a>
+              ) : (
+                <span />
+              )}
+              {next && (
+                <a href={withBase(`/docs/${next.id}`)} class="pager sm:text-right">
+                  <span class="block text-[13px] text-ink-2">Next</span>
+                  <span class="block font-semibold text-ink">{next.data.title}</span>
+                </a>
+              )}
+            </nav>
+          )
+        }
+      </div>
+    </div>
+  </div>
+</BaseLayout>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-code]')) {
+    button.addEventListener('click', async () => {
+      const pre = button.parentElement?.querySelector('pre');
+      if (!pre) return;
+      try {
+        await navigator.clipboard.writeText(pre.innerText);
+        button.textContent = 'Copied';
+      } catch {
+        // Without clipboard access the code is selected so the reader can copy it by hand.
+        getSelection()?.selectAllChildren(pre);
+        button.textContent = 'Selected';
+      }
+      setTimeout(() => (button.textContent = 'Copy'), 1600);
+    });
+  }
+</script>
+
+<style>
+  .pager {
+    display: block;
+    border-radius: 20px;
+    padding: 14px 18px;
+    background: var(--surface-1);
+    transition: background-color 150ms ease;
+  }
+  .pager:hover {
+    background: var(--surface-2);
+  }
+  .pager:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+</style>

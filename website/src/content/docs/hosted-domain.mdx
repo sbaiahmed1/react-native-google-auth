@@ -1,0 +1,25 @@
+---
+title: Restrict sign-in to one domain
+description: Accept only the accounts of one Google Workspace domain.
+group: Guides
+order: 4
+---
+
+Pass `hostedDomain` to `configure()`, and every sign-in method accepts only accounts of that Google Workspace domain.
+
+## Set the domain
+
+```tsx
+await GoogleAuth.configure({ hostedDomain: 'yourcompany.com' });
+```
+
+## Accounts of another domain
+
+An account of another domain rejects with `HOSTED_DOMAIN_MISMATCH`. This happens in two cases:
+
+- On Android, the user picks such an account in the account sheet, which can't filter the accounts it offers.
+- On both platforms, the restored account signed in before you configured the domain.
+
+On iOS, the rejected account is also signed out.
+
+Check the `hd` claim of the ID token on your backend as well. The check in the app is for the user, and the check on the backend is for security.

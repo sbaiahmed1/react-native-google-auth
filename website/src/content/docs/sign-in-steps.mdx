@@ -1,0 +1,41 @@
+---
+title: Choose each sign-in step
+description: Restore a session when the app starts, offer the accounts on the device, or show the dialog.
+group: Guides
+order: 2
+---
+
+import FactTable from '../../components/FactTable.astro';
+import { stepRows } from '../props-data/api';
+
+`signIn()` decides for you. When you want control over each step, call the steps yourself.
+
+## The four methods
+
+<FactTable head={['Method', 'When to call it', 'On Android', 'On iOS']} rows={stepRows} />
+
+## Restore, then offer, then show
+
+This code restores a session when the app starts, and offers the accounts on the device when there is none:
+
+```tsx
+import {
+  GoogleAuth,
+  isNoSavedCredentialFoundResponse,
+  isSuccessResponse,
+} from 'react-native-google-auth';
+
+// When the app starts
+let response = await GoogleAuth.signInSilently();
+if (isNoSavedCredentialFoundResponse(response)) {
+  response = await GoogleAuth.createAccount();
+}
+if (isSuccessResponse(response)) {
+  console.log(response.data.user.email);
+}
+
+// When the user taps your sign-in button
+const result = await GoogleAuth.presentSignIn();
+```
+
+`createAccount()` resolves `noSavedCredentialFound` on Android when the device has no Google account, or when Google isn't showing the sheet for now because the user closed it several times. Offer a button that calls `presentSignIn()` in that case.

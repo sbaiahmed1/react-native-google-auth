@@ -1,0 +1,73 @@
+---
+title: Test with Jest
+description: Replace the native module with the mock that comes with the library.
+group: Guides
+order: 9
+---
+
+The native module doesn't exist in Jest. The library comes with a setup file that replaces it with a mock.
+
+## Set up Jest
+
+Add the setup file to your Jest configuration, and add the library to the packages that Jest transforms:
+
+```json
+{
+  "jest": {
+    "preset": "react-native",
+    "setupFiles": ["react-native-google-auth/jest-setup"],
+    "transformIgnorePatterns": [
+      "node_modules/(?!((jest-)?react-native|@react-native(-community)?|react-native-google-auth)/)"
+    ]
+  }
+}
+```
+
+The `transformIgnorePatterns` line is the pattern of the React Native preset with `react-native-google-auth` added. Without it, Jest fails with the error `Cannot use import statement outside a module`. If you already have this setting, add `react-native-google-auth` to your list.
+
+With pnpm, use this pattern instead:
+
+```json
+"transformIgnorePatterns": [
+  "node_modules/(?!(\\.pnpm/|((jest-)?react-native|@react-native(-community)?|react-native-google-auth)/))"
+]
+```
+
+Your code then runs against a mock in which every method succeeds: `signIn()` resolves a signed-in user, `getTokens()` resolves tokens, and so on.
+
+## Test another outcome
+
+To test another outcome, change the answer of one call. The mock and its data come from `react-native-google-auth/jest-mock`:
+
+```tsx
+import { GoogleAuth, isCancelledResponse } from 'react-native-google-auth';
+import {
+  mockGoogleAuthNativeModule,
+  mockUser,
+} from 'react-native-google-auth/jest-mock';
+
+// The mock keeps its call history between tests unless you clear it
+beforeEach(() => {
+  jest.clearAllMocks();
+});
+
+it('handles a cancelled sign-in', async () => {
+  mockGoogleAuthNativeModule.signIn.mockResolvedValueOnce({
+    type: 'cancelled',
+    data: null,
+  });
+
+  expect(isCancelledResponse(await GoogleAuth.signIn())).toBe(true);
+});
+
+it('signs in', async () => {
+  const response = await GoogleAuth.signIn();
+
+  expect(response.type === 'success' && response.data.user).toEqual(mockUser);
+  expect(mockGoogleAuthNativeModule.signIn).toHaveBeenCalledTimes(1);
+});
+```
+
+Each method of the mock is a `jest.fn()`. If your Jest configuration sets `resetMocks: true`, Jest removes the default answers before every test, so set the answers you need in each test.
+
+The mock stays in place when Jest resets its module registry, with `jest.resetModules()` or `resetModules: true`.

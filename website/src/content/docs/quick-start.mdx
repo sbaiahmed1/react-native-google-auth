@@ -1,0 +1,68 @@
+---
+title: Quick start
+description: Configure the library, sign a user in, and show the button.
+group: Get started
+order: 5
+---
+
+This page signs a user in with one screen. It needs the [client IDs](/react-native-google-auth/docs/client-ids) and a project set up for [Expo](/react-native-google-auth/docs/expo) or [React Native CLI](/react-native-google-auth/docs/react-native-cli).
+
+## A sign-in screen
+
+This component configures the library, signs in when the user taps the button, and reads the user from the result:
+
+```tsx
+import { useEffect, useState } from 'react';
+import {
+  GoogleAuth,
+  GoogleAuthButton,
+  isSuccessResponse,
+} from 'react-native-google-auth';
+
+export function SignInScreen() {
+  const [busy, setBusy] = useState(false);
+
+  // Configure once, when the screen appears
+  useEffect(() => {
+    GoogleAuth.configure({}).catch(console.error);
+  }, []);
+
+  const signIn = async () => {
+    setBusy(true);
+    try {
+      const response = await GoogleAuth.signIn();
+      if (isSuccessResponse(response)) {
+        // Send response.data.idToken to your backend. Don't log it.
+        console.log('Signed in as', response.data.user.email);
+      }
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <GoogleAuthButton onPress={signIn} disabled={busy} />;
+}
+```
+
+`configure({})` uses the client IDs from your project setup. The first tap shows the sign-in dialog of Google. Later calls restore the session without a dialog.
+
+## Pass the client IDs in code
+
+You can also pass the client IDs to `configure()`, and they then take priority over the project setup:
+
+```tsx
+await GoogleAuth.configure({
+  iosClientId: 'YOUR_IOS_CLIENT_ID.apps.googleusercontent.com',
+  webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com',
+});
+```
+
+`configure()` rejects when it doesn't find a client ID or when an option isn't valid. The [API reference](/react-native-google-auth/docs/api#configuration-options) lists every option.
+
+## Where to go from here
+
+- [Sign in](/react-native-google-auth/docs/sign-in) explains the three results of a sign-in.
+- [Choose each sign-in step](/react-native-google-auth/docs/sign-in-steps) restores a session when the app starts.
+- [Request access to Google APIs](/react-native-google-auth/docs/google-apis) gets an access token for Drive, Calendar and other APIs.

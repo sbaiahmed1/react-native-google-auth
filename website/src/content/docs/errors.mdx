@@ -1,0 +1,46 @@
+---
+title: Handle errors
+description: Read the code of a rejected call, and know which calls can run at the same time.
+group: Guides
+order: 8
+---
+
+import CompatTable from '../../components/CompatTable.astro';
+import FactTable from '../../components/FactTable.astro';
+import { errorRows, inProgressRows } from '../props-data/api';
+
+A sign-in that the user cancels isn't an error. It resolves with a `cancelled` result. A call rejects when something is wrong, and the rejection has a `code`.
+
+## Read the code
+
+Test for a code with `isErrorWithCode`:
+
+```tsx
+import {
+  GoogleAuth,
+  GoogleAuthErrorCodes,
+  isErrorWithCode,
+} from 'react-native-google-auth';
+
+try {
+  await GoogleAuth.signIn();
+} catch (error) {
+  if (isErrorWithCode(error)) {
+    if (error.code === GoogleAuthErrorCodes.IN_PROGRESS) {
+      // Another sign-in is still running
+    }
+  }
+}
+```
+
+## Calls that overlap
+
+Some calls reject with `IN_PROGRESS` when another call is still running:
+
+<CompatTable rows={inProgressRows} />
+
+Android doesn't reject a second sign-in call, so disable your sign-in button while a sign-in is running.
+
+## The codes
+
+<FactTable head={['Code', 'Meaning']} rows={errorRows} />

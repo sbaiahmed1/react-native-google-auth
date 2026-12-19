@@ -1,0 +1,63 @@
+---
+import PhoneFrame from './PhoneFrame.astro';
+import { withBase } from '../lib/paths';
+---
+
+<div class="pair" data-phone-pair>
+  <div class="glow" aria-hidden="true"></div>
+  <div class="phones">
+    <PhoneFrame
+      platform="ios"
+      src={withBase('/media/example-ios.jpg')}
+      alt="The example app on iOS, with a Sign in with Google button and the sign-in steps."
+      ratio="1206 / 2622"
+      tilt="-3deg"
+      tint="var(--color-tint-sky)"
+      os="iOS"
+      note="Google Sign-In"
+    />
+    <PhoneFrame
+      platform="android"
+      src={withBase('/media/example-android.jpg')}
+      alt="The example app on Android, with a Sign in with Google button and the sign-in steps."
+      ratio="1080 / 2290"
+      anchor="bottom"
+      tilt="3deg"
+      tint="var(--color-tint-mint)"
+      os="Android"
+      note="Credential Manager"
+    />
+  </div>
+</div>
+
+<style>
+  .pair {
+    position: relative;
+    min-width: 0;
+    padding-bottom: 40px;
+  }
+  .glow {
+    position: absolute;
+    inset: 4% -6% 6%;
+    border-radius: 48px;
+    background:
+      radial-gradient(60% 55% at 0% 100%, var(--color-tint-sky), transparent 70%),
+      radial-gradient(55% 50% at 100% 0%, var(--color-tint-pink), transparent 70%),
+      radial-gradient(55% 50% at 100% 100%, var(--color-tint-sun), transparent 70%),
+      radial-gradient(50% 45% at 0% 0%, var(--color-tint-mint), transparent 70%);
+  }
+  :global([data-theme='dark']) .glow {
+    opacity: 0.22;
+  }
+  .phones {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(14px, 3vw, 28px);
+    align-items: start;
+    padding: clamp(18px, 4vw, 40px) clamp(10px, 3vw, 32px) 0;
+  }
+  .phones > :global(:nth-child(2)) {
+    margin-top: clamp(24px, 5vw, 56px);
+  }
+</style>

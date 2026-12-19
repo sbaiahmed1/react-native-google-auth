@@ -1,0 +1,56 @@
+---
+title: Request access to Google APIs
+description: Ask the user for scopes, and get an access token for Drive, Calendar and other APIs.
+group: Guides
+order: 6
+---
+
+import PropsTable from '../../components/PropsTable.astro';
+import { authorizationParams } from '../props-data/api';
+
+`requestAuthorization()` asks the user for access to Google APIs and returns an access token for them. It doesn't show anything when the user already granted every scope.
+
+## Ask for a scope
+
+```tsx
+import { GoogleAuth, GoogleAuthScopes } from 'react-native-google-auth';
+
+const result = await GoogleAuth.requestAuthorization({
+  scopes: [GoogleAuthScopes.DRIVE_READONLY],
+});
+
+if (result.type === 'success') {
+  const { accessToken, grantedScopes } = result.data;
+}
+```
+
+The result has `type: 'cancelled'` when the user closes the consent screen.
+
+On iOS, the user must be signed in first, and the call rejects with `NOT_SIGNED_IN` otherwise. On Android, it also works without a sign-in.
+
+## Parameters
+
+<PropsTable rows={authorizationParams} />
+
+## Get a server auth code
+
+Pass `offlineAccess: true` to also get a `serverAuthCode`, which your backend exchanges for a refresh token. It needs a web client ID.
+
+```tsx
+const result = await GoogleAuth.requestAuthorization({
+  scopes: [GoogleAuthScopes.DRIVE_READONLY],
+  offlineAccess: true,
+});
+```
+
+On iOS, Google returns a `serverAuthCode` only when it shows the consent screen. When the user already granted every scope, `serverAuthCode` is `null`, also with `offlineAccess: true`.
+
+## A rejected access token on Android
+
+Android keeps access tokens in a cache on the device. If a Google API rejects an access token, remove it from the cache and request the authorization again:
+
+```tsx
+await GoogleAuth.clearCachedAccessToken(accessToken);
+```
+
+On iOS, this method does nothing, because tokens are renewed automatically.

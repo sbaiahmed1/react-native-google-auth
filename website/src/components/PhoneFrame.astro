@@ -1,0 +1,68 @@
+---
+interface Props {
+  platform: 'ios' | 'android';
+  src: string;
+  alt: string;
+  ratio: string;
+  tilt: string;
+  tint: string;
+  os: string;
+  note: string;
+  /** The edge of the picture that stays in view when the frame is shorter than the picture. */
+  anchor?: 'top' | 'bottom';
+}
+
+const { platform, src, alt, ratio, tilt, tint, os, note, anchor = 'top' } = Astro.props;
+---
+
+<figure class="phone relative m-0" data-phone={platform}>
+  <div class="phone-body">
+    <div class="phone-screen" style={`aspect-ratio: ${ratio}`}>
+      <img src={src} alt={alt} loading="eager" decoding="async" style={`object-position: ${anchor}`} />
+    </div>
+  </div>
+  <figcaption class="sticker" data-sticker={platform} style={`--tilt: ${tilt}; background: ${tint}`}>
+    <span class="block font-display text-[15px] font-bold tracking-tight">{os}</span>
+    <span class="block text-[13px] text-ink-2">{note}</span>
+  </figcaption>
+</figure>
+
+<style>
+  .phone-body {
+    border-radius: 46px;
+    padding: 9px;
+    background: #121316;
+    box-shadow: 0 30px 60px -28px rgb(18 19 22 / 0.45);
+  }
+  :global([data-theme='dark']) .phone-body {
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
+  }
+  .phone-screen {
+    overflow: hidden;
+    border-radius: 38px;
+    background: #f3f5f9;
+  }
+  .phone-screen img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .sticker {
+    position: absolute;
+    bottom: -22px;
+    left: 50%;
+    translate: -50% 0;
+    rotate: var(--tilt);
+    border: 3px solid #fff;
+    border-radius: 14px;
+    padding: 7px 12px 8px;
+    color: #121316;
+    text-align: center;
+    white-space: nowrap;
+    box-shadow: 0 8px 18px -10px rgb(18 19 22 / 0.5);
+  }
+  .sticker .text-ink-2 {
+    color: #5c5f66;
+  }
+</style>
