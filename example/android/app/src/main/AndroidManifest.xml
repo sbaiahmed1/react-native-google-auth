@@ -22,5 +22,14 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
       </activity>
+      <!-- Receives the redirect of the browser sign-in, on devices without Google Play services -->
+      <activity android:name="com.googleauth.BrowserRedirectActivity" android:exported="true">
+        <intent-filter>
+          <action android:name="android.intent.action.VIEW" />
+          <category android:name="android.intent.category.DEFAULT" />
+          <category android:name="android.intent.category.BROWSABLE" />
+          <data android:scheme="com.googleusercontent.apps.113079111701-d5prah7tuib9jt47g1t948v9kn38l3gh" />
+        </intent-filter>
+      </activity>
     </application>
 </manifest>
