@@ -67,7 +67,7 @@ pod 'RecaptchaInterop', :modular_headers => true
 cd ios && pod install && cd ..
 ```
 
-With Swift Package Manager instead of CocoaPods, skip the Podfile lines and `pod install`, and run `npx react-native spm add` (tested with React Native 0.88). The library's `Package.swift` pulls Google Sign-In from the GoogleSignIn-iOS package.
+With Swift Package Manager instead of CocoaPods, skip the Podfile lines and `pod install`, and run `npx react-native spm add --deintegrate` to move the app off CocoaPods, or `npx react-native spm` in an app that already uses SwiftPM (tested with React Native 0.88). The library's `Package.swift` pulls Google Sign-In from the GoogleSignIn-iOS package.
 
 ### 2. Configure Info.plist
 
