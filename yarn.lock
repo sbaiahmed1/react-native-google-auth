@@ -10044,6 +10044,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"fast-base64-decode@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "fast-base64-decode@npm:1.0.0"
+  checksum: 4c59eb1775a7f132333f296c5082476fdcc8f58d023c42ed6d378d2e2da4c328c7a71562f271181a725dd17cdaa8f2805346cc330cdbad3b8e4b9751508bd0a3
+  languageName: node
+  linkType: hard
+
 "fast-content-type-parse@npm:^3.0.0":
   version: 3.0.0
   resolution: "fast-content-type-parse@npm:3.0.0"
@@ -16417,6 +16424,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"react-native-get-random-values@npm:^2.1.0":
+  version: 2.1.0
+  resolution: "react-native-get-random-values@npm:2.1.0"
+  dependencies:
+    fast-base64-decode: ^1.0.0
+  peerDependencies:
+    react-native: ">=0.81"
+  checksum: a201877e6ea5bb0c51121442f48fd010ff1068fa6492f067838bb7c3afc753ad81104aa4e38c5357186d36fd34b354ef70f03fbb00ebdfbf57aa89033eb7896c
+  languageName: node
+  linkType: hard
+
 "react-native-google-auth-example@workspace:example":
   version: 0.0.0-use.local
   resolution: "react-native-google-auth-example@workspace:example"
@@ -16435,6 +16453,7 @@ __metadata:
     react: 19.1.0
     react-native: 0.81.0
     react-native-builder-bob: ^0.40.13
+    react-native-get-random-values: ^2.1.0
     react-native-monorepo-config: ^0.1.9
     react-native-safe-area-context: ^5.5.2
   languageName: unknown
