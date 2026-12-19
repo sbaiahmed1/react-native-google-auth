@@ -55,11 +55,10 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      # The website is its own project, with its own lockfile.
+      # The website is its own project, with its own lockfile. It runs the Yarn
+      # release committed at the root, through website/.yarnrc.yml.
       - name: Install dependencies
-        run: |
-          corepack enable
-          yarn install --immutable
+        run: yarn install --immutable
 
       - name: Run unit tests
         run: yarn test
