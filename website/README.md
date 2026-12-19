@@ -1,6 +1,6 @@
 # Website
 
-The documentation site of react-native-google-auth, built with Astro. It is published at https://sbaiahmed1.github.io/react-native-google-auth/ by the "Deploy website" workflow when `main` changes.
+The documentation site of react-native-google-auth, built with Astro. The "Deploy website" workflow publishes it at https://sbaiahmed1.github.io/react-native-google-auth/. Start that workflow by hand from the Actions tab: it does not run on a push until version 2.0.0 is released.
 
 ```sh
 yarn install
