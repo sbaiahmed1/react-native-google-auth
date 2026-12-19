@@ -494,10 +494,14 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  /** Forget the session on this device: cached tokens, saved profile and Credential Manager state. */
+  /**
+   * Forget the session on this device: cached tokens, saved profile and
+   * Credential Manager state. The in-memory session is always dropped; throws
+   * when the saved copy could not be removed, since it would come back on the
+   * next launch.
+   */
   private suspend fun clearLocalSession() {
-    // Clears both the in-memory cache and the encrypted storage
-    clearCredentialsSecurely()
+    val savedSessionError = withContext(Dispatchers.IO) { clearCredentialsSecurely() }
 
     // Clear credential state from Credential Manager, so the next sign-in
     // does not pick the same account automatically.
@@ -511,6 +515,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         Log.w("GoogleAuth", "Failed to clear credential state: " + (e.localizedMessage ?: "Unknown error"))
       }
     }
+
+    savedSessionError?.let { throw it }
   }
 
   // MARK: - Revoke access
@@ -535,7 +541,11 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         .addOnSuccessListener {
           coroutineScope.launch {
             try {
-              clearLocalSession()
+              // Another account may have signed in while Google was revoking
+              // this one: its session must stay.
+              if (signedInEmail().let { it == null || it.equals(email, ignoreCase = true) }) {
+                clearLocalSession()
+              }
               promise.resolve(null)
             } catch (e: Exception) {
               promise.reject(
@@ -1332,25 +1342,36 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     }
   }
   
-  private fun clearCredentialsSecurely() {
+  /**
+   * Drop the session from memory and from secure storage. Memory is cleared
+   * first and unconditionally. Returns the error when the saved copy could not
+   * be removed, null otherwise.
+   */
+  private fun clearCredentialsSecurely(): Exception? {
     synchronized(credentialLock) {
-      try {
-        securePrefs.edit().apply {
+      cachedIdToken = null
+      cachedAccessToken = null
+      cachedUserInfo = null
+      tokenExpiresAt = null
+
+      return try {
+        val removed = securePrefs.edit().apply {
           remove(PREF_ID_TOKEN)
           remove(PREF_ACCESS_TOKEN)
           remove(PREF_USER_INFO)
           remove(PREF_TOKEN_EXPIRES_AT)
           remove(PREF_IS_SIGNED_IN)
-          apply()
+        }.commit()
+        if (removed) {
+          Log.d("GoogleAuth", "Credentials cleared from secure storage")
+          null
+        } else {
+          Log.e("GoogleAuth", "Failed to clear credentials securely: the change was not written")
+          IllegalStateException("The saved session could not be removed from secure storage")
         }
-        // Clear in-memory cache as well
-        cachedIdToken = null
-        cachedAccessToken = null
-        cachedUserInfo = null
-        tokenExpiresAt = null
-        Log.d("GoogleAuth", "Credentials cleared from secure storage")
       } catch (e: Exception) {
         Log.e("GoogleAuth", "Failed to clear credentials securely: " + (e.localizedMessage ?: "Unknown error"))
+        e
       }
     }
   }

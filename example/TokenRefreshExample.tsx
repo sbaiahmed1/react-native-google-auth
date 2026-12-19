@@ -183,6 +183,8 @@ const TokenRefreshExample: React.FC = () => {
     try {
       await GoogleAuth.revokeAccess();
       setUser(null);
+      setTokens(null);
+      setIsTokenExpired(false);
       Alert.alert('Access Revoked', 'The app no longer has access');
     } catch (error) {
       console.log('Revoke Access Error:', error);
