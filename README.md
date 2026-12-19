@@ -632,29 +632,37 @@ const checkPlayServices = async () => {
 ```typescript
 interface GoogleAuthConfig {
   iosClientId?: string;
-  androidClientId?: string;
   webClientId?: string;
+  androidClientId?: string; // deprecated, use webClientId
   hostedDomain?: string;
   scopes?: string[];
   forceAccountPicker?: boolean; // iOS only - forces account picker to show even if user is already signed in
+  credentialManagerMode?: 'silent' | 'interactive' | 'auto'; // Android only - default 'auto'
+  profileImageSize?: number; // iOS only - size in pixels of the profile photo URL, default 120
+  openIdRealm?: string; // iOS only - OpenID 2.0 realm
 }
 
-interface GoogleAuthResponse {
-  type: 'success' | 'cancelled';
-  data?: {
-    user: GoogleUser;
-    idToken: string;
-    accessToken: string | null; // null on Android due to Credential Manager API limitations
-  };
-}
+type GoogleAuthResponse =
+  | {
+      type: 'success';
+      data: {
+        user: GoogleUser;
+        idToken: string;
+        accessToken: string | null; // null on Android due to Credential Manager API limitations
+      };
+    }
+  | { type: 'cancelled'; data: null }
+  // Nobody has signed in to this app on the device yet
+  // (Android: only with credentialManagerMode: 'silent')
+  | { type: 'noSavedCredentialFound'; data: null };
 
 interface GoogleUser {
-  id: string;
+  id: string; // Google's stable account ID (the ID token's `sub` claim), not the email
   email: string;
-  name: string;
-  photo?: string;
-  familyName?: string;
-  givenName?: string;
+  name: string | null;
+  photo: string | null;
+  familyName: string | null;
+  givenName: string | null;
 }
 
 interface GoogleTokens {
@@ -722,6 +730,8 @@ enum GoogleAuthScopes {
 
 **"no provider dependencies found" / `GetCredentialProviderConfigurationException` on Android**
 - The device has no Google Play services (for example Huawei devices without Google Mobile Services). These devices are not supported; check `GoogleAuth.checkPlayServices()` and fall back to another sign-in method
+
+If the OAuth setup is wrong, `signIn()` rejects with the error code `DEVELOPER_ERROR` on Android.
 
 **2. "SIGN_IN_REQUIRED" error**
 - User needs to sign in first

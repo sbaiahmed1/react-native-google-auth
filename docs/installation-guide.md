@@ -188,7 +188,6 @@ const configureGoogleAuth = async () => {
       androidClientId: 'YOUR_ANDROID_CLIENT_ID.apps.googleusercontent.com',
       webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com', // Optional
       scopes: ['email', 'profile'], // Optional
-      offlineAccess: true, // Optional
     });
     console.log('Google Auth configured successfully');
   } catch (error) {
