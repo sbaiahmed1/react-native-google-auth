@@ -2,6 +2,12 @@ import Foundation
 import UIKit
 import GoogleSignIn
 
+// The shapes of React Native's RCTPromiseResolveBlock and RCTPromiseRejectBlock.
+// Declared here so this file builds without React's headers: under SwiftPM it is
+// compiled in a target of its own, apart from the Objective-C bridge module.
+typealias GoogleAuthResolveBlock = (Any?) -> Void
+typealias GoogleAuthRejectBlock = (String?, String?, Error?) -> Void
+
 @objc(GoogleAuth)
 class GoogleAuth: NSObject {
 
@@ -35,7 +41,7 @@ class GoogleAuth: NSObject {
     // MARK: - Configuration
     
     @objc
-    func configure(_ params: [String: Any], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func configure(_ params: [String: Any], resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         // A failed configure must leave the module unconfigured, also when an
         // earlier call succeeded: sign-in would otherwise use the old settings.
         isConfigured = false
@@ -108,7 +114,7 @@ class GoogleAuth: NSObject {
     // MARK: - Sign-in Methods
     
     @objc
-    func signIn(_ options: [String: Any], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func signIn(_ options: [String: Any], resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         let nonce = GoogleAuth.nonce(from: options)
         guard isConfigured else {
             reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in", nil)
@@ -153,7 +159,7 @@ class GoogleAuth: NSObject {
     
     /// Restore the previous sign-in without showing any UI.
     @objc
-    func signInSilently(_ options: [String: Any], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func signInSilently(_ options: [String: Any], resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         guard isConfigured else {
             reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in", nil)
             return
@@ -168,18 +174,18 @@ class GoogleAuth: NSObject {
 
     /// Show the Google sign-in screen for a first sign-in.
     @objc
-    func createAccount(_ options: [String: Any], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func createAccount(_ options: [String: Any], resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         presentInteractiveSignIn(nonce: GoogleAuth.nonce(from: options), resolve: resolve, reject: reject)
     }
 
     /// Show the Google sign-in screen, for a button tap.
     @objc
-    func presentSignIn(_ options: [String: Any], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func presentSignIn(_ options: [String: Any], resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         presentInteractiveSignIn(nonce: GoogleAuth.nonce(from: options), resolve: resolve, reject: reject)
     }
 
     @objc
-    func hasPreviousSignIn(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func hasPreviousSignIn(_ resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         resolve(GIDSignIn.sharedInstance.hasPreviousSignIn())
     }
 
@@ -192,9 +198,9 @@ class GoogleAuth: NSObject {
     /// is running, rejects with IN_PROGRESS and returns nil.
     private func reserve(
         _ operation: SessionOperation,
-        resolve: @escaping RCTPromiseResolveBlock,
-        reject: @escaping RCTPromiseRejectBlock
-    ) -> (resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock)? {
+        resolve: @escaping GoogleAuthResolveBlock,
+        reject: @escaping GoogleAuthRejectBlock
+    ) -> (resolve: GoogleAuthResolveBlock, reject: GoogleAuthRejectBlock)? {
         guard activeOperation == nil else {
             reject("IN_PROGRESS", "Another sign-in, authorization or revoke request is already in progress", nil)
             return nil
@@ -225,7 +231,7 @@ class GoogleAuth: NSObject {
         return nonce
     }
 
-    private func presentInteractiveSignIn(nonce: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    private func presentInteractiveSignIn(nonce: String?, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         guard isConfigured else {
             reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in", nil)
             return
@@ -248,7 +254,7 @@ class GoogleAuth: NSObject {
     /// A restored session returns the ID token Google issued earlier, which
     /// cannot carry a new nonce. With a nonce there is therefore nothing to
     /// restore, and the caller goes on to an interactive sign-in.
-    private func restoreSignIn(nonce: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    private func restoreSignIn(nonce: String?, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         guard nonce == nil else {
             resolve([
                 "type": "noSavedCredentialFound",
@@ -276,7 +282,7 @@ class GoogleAuth: NSObject {
     }
 
     /// Show the Google sign-in screen. The caller holds the session reservation.
-    private func performInteractiveSignIn(presentingViewController: UIViewController, nonce: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    private func performInteractiveSignIn(presentingViewController: UIViewController, nonce: String?, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         GIDSignIn.sharedInstance.signIn(
             withPresenting: presentingViewController,
             hint: nil,
@@ -287,7 +293,7 @@ class GoogleAuth: NSObject {
         }
     }
     
-    private func handleSignInResult(result: GIDSignInResult?, error: Error?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    private func handleSignInResult(result: GIDSignInResult?, error: Error?, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         if let error = error {
             let nsError = error as NSError
             if nsError.code == GIDSignInError.canceled.rawValue {
@@ -327,7 +333,7 @@ class GoogleAuth: NSObject {
     // MARK: - Authorization
 
     @objc
-    func requestAuthorization(_ params: [String: Any], resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func requestAuthorization(_ params: [String: Any], resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         // The revoke flag lives on the main queue, and every path below,
         // including the one that needs no consent screen, has to respect it.
         guard Thread.isMainThread else {
@@ -404,7 +410,7 @@ class GoogleAuth: NSObject {
     }
 
     /// Resolve with a valid access token and the scopes granted so far.
-    private func resolveAuthorization(for user: GIDGoogleUser, serverAuthCode: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    private func resolveAuthorization(for user: GIDGoogleUser, serverAuthCode: String?, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         user.refreshTokensIfNeeded { refreshedUser, error in
             if let error = error {
                 reject("AUTHORIZATION_ERROR", "Failed to get an access token: \(error.localizedDescription)", error)
@@ -432,7 +438,7 @@ class GoogleAuth: NSObject {
     // MARK: - Sign-out
     
     @objc
-    func signOut(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func signOut(_ resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         GIDSignIn.sharedInstance.signOut()
         resolve(nil)
     }
@@ -440,7 +446,7 @@ class GoogleAuth: NSObject {
     // MARK: - Revoke access
 
     @objc
-    func revokeAccess(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func revokeAccess(_ resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         DispatchQueue.main.async {
             guard let promise = self.reserve(.revoke, resolve: resolve, reject: reject) else { return }
 
@@ -461,7 +467,7 @@ class GoogleAuth: NSObject {
     }
 
     @objc
-    func clearCachedAccessToken(_ token: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func clearCachedAccessToken(_ token: String, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         // GoogleSignIn refreshes access tokens itself and keeps no cache to clear
         resolve(nil)
     }
@@ -469,7 +475,7 @@ class GoogleAuth: NSObject {
     // MARK: - Token Management
     
     @objc
-    func getTokens(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func getTokens(_ resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         guard let user = GIDSignIn.sharedInstance.currentUser else {
             reject("NOT_SIGNED_IN", "No user is currently signed in", nil)
             return
@@ -496,7 +502,7 @@ class GoogleAuth: NSObject {
     }
     
     @objc
-    func refreshTokens(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func refreshTokens(_ resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         guard let user = GIDSignIn.sharedInstance.currentUser else {
             reject("NOT_SIGNED_IN", "No user is currently signed in", nil)
             return
@@ -531,7 +537,7 @@ class GoogleAuth: NSObject {
     }
     
     @objc
-    func isTokenExpired(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func isTokenExpired(_ resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         guard let user = GIDSignIn.sharedInstance.currentUser else {
             resolve(true) // No user, consider expired
             return
@@ -542,7 +548,7 @@ class GoogleAuth: NSObject {
     }
     
     @objc
-    func getCurrentUser(_ resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func getCurrentUser(_ resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         guard let user = GIDSignIn.sharedInstance.currentUser else {
             resolve(nil)
             return
@@ -554,7 +560,7 @@ class GoogleAuth: NSObject {
     // MARK: - Utility Methods
     
     @objc
-    func checkPlayServices(_ showErrorDialog: Bool, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    func checkPlayServices(_ showErrorDialog: Bool, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         // On iOS, Google Sign-In doesn't require Play Services
         // Always return available
         resolve([
@@ -699,7 +705,7 @@ class GoogleAuth: NSObject {
     
     // MARK: - Helper Methods
     
-    private func handleSignInSuccess(user: GIDGoogleUser, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    private func handleSignInSuccess(user: GIDGoogleUser, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         guard let idToken = user.idToken?.tokenString else {
             resolve([
                 "type": "noSavedCredentialFound",

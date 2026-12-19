@@ -19,6 +19,8 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "Package.swift",
+    "spm-headers",
     "src",
     "lib",
     "android",
@@ -254,6 +256,9 @@
         }
       ]
     ]
+  },
+  "swiftpmConfig": {
+    "name": "GoogleAuth"
   },
   "codegenConfig": {
     "name": "GoogleAuthSpec",
