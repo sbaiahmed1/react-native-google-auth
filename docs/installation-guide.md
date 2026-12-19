@@ -335,7 +335,7 @@ if (__DEV__) {
 ### Getting Help
 
 - Check [GitHub Issues](https://github.com/your-repo/react-native-google-auth/issues)
-- Review [API Documentation](../README.md#api-reference)
+- Review the [API reference](https://sbaiahmed1.github.io/react-native-google-auth/docs/api/)
 - Join community discussions
 
 ## Next Steps
