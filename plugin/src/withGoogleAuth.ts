@@ -464,19 +464,48 @@ export const addModularHeadersToPodfile = (
   if (podfile.includes(PODFILE_MODULAR_HEADERS_MARKER)) {
     return podfile;
   }
-  const target = /^([ \t]*)target\s+['"][^'"]+['"]\s+do[ \t]*$/m.exec(podfile);
+  const target = findAppTarget(podfile);
   if (!target) {
     return undefined;
   }
-  const indent = `${target[1]}  `;
+  const indent = `${target.indent}  `;
   const lines = [
     `${indent}${PODFILE_MODULAR_HEADERS_MARKER}`,
     ...MODULAR_HEADER_PODS.map(
       (pod) => `${indent}pod '${pod}', :modular_headers => true`
     ),
   ];
-  const insertAt = target.index + target[0].length;
-  return `${podfile.slice(0, insertAt)}\n${lines.join('\n')}${podfile.slice(insertAt)}`;
+  return `${podfile.slice(0, target.end)}\n${lines.join('\n')}${podfile.slice(target.end)}`;
+};
+
+// A target that links the React Native modules is the app target: that is
+// where this library's pod, and so GoogleSignIn, is installed.
+const APP_TARGET_MARKERS =
+  /^\s*(use_expo_modules!|use_native_modules!|use_react_native!)/m;
+
+/**
+ * Find the `target ... do` line of the app target. An extension or test target
+ * can come first in the Podfile, and pods declared there do not reach the app.
+ * Falls back to the first target when none links the React Native modules.
+ */
+const findAppTarget = (
+  podfile: string
+): { indent: string; end: number } | undefined => {
+  const pattern = /^([ \t]*)target\s+['"][^'"]+['"]\s+do[ \t]*$/gm;
+  const targets = [...podfile.matchAll(pattern)].map((match) => ({
+    indent: match[1] ?? '',
+    start: match.index ?? 0,
+    end: (match.index ?? 0) + match[0].length,
+  }));
+  const appTarget = targets.find((target, index) => {
+    // The target's own lines: up to the next target that is not nested in it
+    const next = targets
+      .slice(index + 1)
+      .find((other) => other.indent.length <= target.indent.length);
+    const body = podfile.slice(target.end, next ? next.start : podfile.length);
+    return APP_TARGET_MARKERS.test(body);
+  });
+  return appTarget ?? targets[0];
 };
 
 /**
