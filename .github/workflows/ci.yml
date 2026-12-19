@@ -255,13 +255,20 @@ jobs:
       # CocoaPods, which the build-ios job covers.
       - name: Create a bare app that uses SwiftPM
         run: |
+          set -o pipefail
           cd "$(dirname "$APP_DIR")"
           npx --yes @react-native-community/cli@"$RN_CLI_VERSION" init SpmApp \
             --version "$RN_VERSION" --skip-install --skip-git-init --install-pods false
           cd SpmApp
           npm install --no-audit --no-fund
           npm install --no-audit --no-fund "$RUNNER_TEMP"/react-native-google-auth-*.tgz
-          npx react-native spm add --deintegrate --yes
+          # `spm add` goes on when codegen fails, and the build then fails in another
+          # library for want of its generated headers. Stop here, at the cause.
+          npx react-native spm add --deintegrate --yes 2>&1 | tee "$RUNNER_TEMP/spm-add.log"
+          if grep -q "Codegen failed" "$RUNNER_TEMP/spm-add.log"; then
+            echo "::error::React Native codegen failed; see the output above."
+            exit 1
+          fi
 
       - name: Cache Swift packages
         uses: actions/cache@v4

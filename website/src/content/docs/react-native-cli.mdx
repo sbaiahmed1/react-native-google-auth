@@ -64,12 +64,16 @@ The library also ships a `Package.swift` for apps that build their iOS dependenc
 1. Convert the app, or update it after you install the library:
 
    ```bash
-   npx react-native spm add
+   npx react-native spm
    ```
+
+   To move an app that uses CocoaPods, run `npx react-native spm add --deintegrate` instead. It removes CocoaPods from the project first.
 
    Google Sign-In comes from the [GoogleSignIn-iOS](https://github.com/google/GoogleSignIn-iOS) package, versions 9 and 10. Skip the Podfile step and `pod install` above; the `Info.plist` and `AppDelegate.swift` steps stay the same.
 
 1. Build the app from `ios/YourApp.xcodeproj`.
+
+Expo apps build with CocoaPods; this section doesn't apply to them.
 
 Don't add Google Sign-In to the app twice. If another library or the app itself gets Google Sign-In from CocoaPods, the app ends up with two copies.
 
