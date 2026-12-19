@@ -109,6 +109,15 @@ export {
   isNoSavedCredentialFoundResponse,
 } from './guards';
 
+// Export the Sign in with Google button
+export { GoogleAuthButton } from './GoogleAuthButton';
+export type {
+  GoogleAuthButtonProps,
+  GoogleAuthButtonTheme,
+  GoogleAuthButtonShape,
+  GoogleAuthButtonVariant,
+} from './GoogleAuthButton';
+
 // Export GoogleAuthScopes enum
 export { GoogleAuthScopes };
 
