@@ -239,6 +239,10 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           // Auto mode (default) - try silent first, fallback to interactive
           try {
             performSilentSignIn(activity, nonce = nonce)
+          } catch (e: HostedDomainMismatchException) {
+            // The user picked an account of another domain: that is the
+            // answer, not a reason to show a second dialog.
+            throw e
           } catch (e: Exception) {
             Log.d("GoogleAuth", "Silent sign-in failed, trying interactive: " + (e.localizedMessage ?: "Unknown error"))
             performInteractiveSignIn(activity, nonce)
@@ -1066,6 +1070,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   }
   
   private fun isRetryableError(exception: Exception): Boolean {
+    // Its message carries the configured domain, which may contain "network"
+    if (exception is HostedDomainMismatchException) return false
     val message = exception.message?.lowercase() ?: ""
     return message.contains("network") ||
            message.contains("timeout") ||
@@ -1076,7 +1082,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   
   private fun isNonRetryableConfigurationError(exception: Exception): Boolean {
     val message = exception.message?.lowercase() ?: ""
-    return message.contains("configuration") ||
+    return exception is HostedDomainMismatchException ||
+           message.contains("configuration") ||
            message.contains("invalid client") ||
            message.contains("client id") ||
            message.contains("oauth") ||
