@@ -598,6 +598,29 @@ const checkTokenExpiration = async () => {
 };
 ```
 
+### Request Access to Google APIs
+
+Signing in gives you an ID token. To call Google APIs (Drive, Calendar, ...) you also need the user's permission for the matching OAuth scopes, and an access token:
+
+```typescript
+const result = await GoogleAuth.requestAuthorization({
+  scopes: [GoogleAuthScopes.DRIVE_READONLY],
+});
+
+if (result.type === 'success') {
+  const { accessToken, grantedScopes, serverAuthCode } = result.data;
+  // Call the Google API with `Authorization: Bearer ${accessToken}`
+} else {
+  // result.type === 'cancelled': the user dismissed the consent screen
+}
+```
+
+- No UI is shown when the user already granted every requested scope; you just get a fresh access token.
+- Ask for scopes when the user reaches the feature that needs them, not at sign-in.
+- **Server auth code:** pass `offlineAccess: true` to also receive `serverAuthCode`, which your backend exchanges for a refresh token. This needs a web client ID. On Android, add `forceConsent: true` to make Google issue a new refresh token for a user who already granted the scopes.
+- **iOS:** the user must be signed in first, otherwise the call rejects with `NOT_SIGNED_IN`. A server auth code is returned only when the user is shown the consent screen.
+- **Android:** it also works without a prior sign-in; Google then lets the user pick the account.
+
 ### Check Play Services (Android)
 
 ```typescript
@@ -625,6 +648,7 @@ const checkPlayServices = async () => {
 - `getTokens(): Promise<GoogleTokens>`
 - `refreshTokens(): Promise<GoogleTokens>`
 - `isTokenExpired(): Promise<boolean>`
+- `requestAuthorization(params: RequestAuthorizationParams): Promise<AuthorizationResult>`
 - `checkPlayServices(showErrorDialog?: boolean): Promise<PlayServicesInfo>`
 
 #### Types
@@ -664,6 +688,23 @@ interface GoogleUser {
   familyName: string | null;
   givenName: string | null;
 }
+
+interface RequestAuthorizationParams {
+  scopes: string[]; // must not be empty
+  offlineAccess?: boolean; // also return a server auth code (needs a web client ID)
+  forceConsent?: boolean; // Android only - with offlineAccess, ask for consent again
+}
+
+type AuthorizationResult =
+  | {
+      type: 'success';
+      data: {
+        accessToken: string | null;
+        grantedScopes: string[];
+        serverAuthCode: string | null;
+      };
+    }
+  | { type: 'cancelled'; data: null };
 
 interface GoogleTokens {
   idToken: string;
@@ -769,10 +810,10 @@ end
 #### Platform Differences
 
 **Important Note about Access Tokens:**
-- **iOS**: Returns both `idToken` and `accessToken`
-- **Android**: Returns `idToken` but `accessToken` is always `null` due to Android Credential Manager API limitations
+- **iOS**: `signIn()` and `getTokens()` return both `idToken` and `accessToken`
+- **Android**: `signIn()` and `getTokens()` return `idToken`, and `accessToken` is `null`
 
-The Android Credential Manager API focuses on authentication (ID tokens) rather than authorization (access tokens). If you need access tokens on Android for API calls, consider implementing a separate OAuth2 flow or use the ID token for server-side token exchange.
+Android's Credential Manager handles authentication (ID tokens) only. To get an access token on Android, call `GoogleAuth.requestAuthorization({ scopes })`, which works on both platforms (see [Request Access to Google APIs](#request-access-to-google-apis)).
 
 ### Getting Help
 
