@@ -10,6 +10,7 @@ class GoogleAuth: NSObject {
 
     private var configuredScopes: [String] = []
     private var forceAccountPicker: Bool = false
+    private var signInMode: String = "auto" // 'silent', 'interactive' or 'auto'
     private var profileImageSize: UInt = GoogleAuth.defaultProfileImageSize
 
     private static let defaultProfileImageSize: UInt = 120
@@ -31,6 +32,13 @@ class GoogleAuth: NSObject {
         if !validationResult.isValid {
             print("GoogleAuth: Configuration validation failed: \(validationResult.errorMessage)")
             reject("INVALID_CONFIG", validationResult.errorMessage, nil)
+            return
+        }
+
+        // Sign-in mode, shared with Android: 'silent', 'interactive' or 'auto'
+        let requestedMode = (params["credentialManagerMode"] as? String) ?? "auto"
+        guard ["silent", "interactive", "auto"].contains(requestedMode) else {
+            reject("INVALID_CONFIG", "credentialManagerMode must be 'silent', 'interactive', or 'auto'", nil)
             return
         }
         
@@ -60,6 +68,8 @@ class GoogleAuth: NSObject {
             if let scopes = params["scopes"] as? [String] {
                 validateAndStoreScopes(scopes)
             }
+
+            signInMode = requestedMode
 
             // Store forceAccountPicker preference
             forceAccountPicker = (params["forceAccountPicker"] as? Bool) ?? false
@@ -96,16 +106,38 @@ class GoogleAuth: NSObject {
                 return
             }
 
-            // If forceAccountPicker is enabled, skip silent sign-in and show account picker directly
-            if self.forceAccountPicker {
-                print("GoogleAuth: forceAccountPicker enabled, skipping silent sign-in")
+            // Silent mode: only restore a previous sign-in, never show UI
+            if self.signInMode == "silent" {
+                GIDSignIn.sharedInstance.restorePreviousSignIn { [weak self] user, error in
+                    guard let self = self else { return }
+                    if let user = user, error == nil {
+                        self.handleSignInSuccess(user: user, resolve: resolve)
+                        return
+                    }
+                    let code = (error as NSError?)?.code
+                    if error == nil || code == GIDSignInError.hasNoAuthInKeychain.rawValue {
+                        // Not an error: nobody has signed in to this app on this device yet
+                        resolve([
+                            "type": "noSavedCredentialFound",
+                            "data": NSNull()
+                        ])
+                    } else if let nsError = error as NSError? {
+                        reject("SIGN_IN_ERROR", self.getDetailedErrorMessage(for: nsError), nsError)
+                    }
+                }
+                return
+            }
+
+            // Interactive mode or forceAccountPicker: skip the restore and show the account picker
+            if self.forceAccountPicker || self.signInMode == "interactive" {
+                print("GoogleAuth: skipping silent sign-in, showing the account picker")
                 self.performInteractiveSignIn(presentingViewController: presentingViewController, resolve: resolve, reject: reject)
                 return
             }
 
             // Try silent sign-in first
             GIDSignIn.sharedInstance.restorePreviousSignIn { [weak self] result, error in
-                if let error = error {
+                if error != nil {
                     // No previous sign-in, show interactive sign-in
                     self?.performInteractiveSignIn(presentingViewController: presentingViewController, resolve: resolve, reject: reject)
                     return
