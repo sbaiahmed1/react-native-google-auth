@@ -126,6 +126,36 @@ export interface ConfigureParams {
   forceAccountPicker?: boolean;
 
   /**
+   * Turns on signing in through the browser, for Android devices without
+   * Google Play services, such as Huawei phones. Pass the client ID of your
+   * **Android** OAuth client, with "Custom URI scheme" enabled under its
+   * advanced settings in the Google Cloud console.
+   *
+   * Without this option, sign-in rejects on those devices. With it, the
+   * library opens Google's sign-in page in a browser tab there. The ID token
+   * of a browser sign-in has this client ID as its audience, not the web
+   * client ID.
+   * @platform Android
+   */
+  androidBrowserClientId?: string;
+
+  /**
+   * When the browser sign-in is used:
+   * - 'fallback': only on devices without Google Play services (default)
+   * - 'always': on every Android device
+   * @platform Android
+   */
+  androidBrowserMode?: 'fallback' | 'always';
+
+  /**
+   * The address Google redirects to after a browser sign-in. The default is
+   * the Android client ID with its parts in reverse order, followed by
+   * `:/oauth2redirect`, which is what the Expo config plugin registers.
+   * @platform Android
+   */
+  androidBrowserRedirectUri?: string;
+
+  /**
    * How signIn() behaves:
    * - 'silent': only restore an account that already signed in to this app,
    *   without showing any UI. Resolves `noSavedCredentialFound` when there is none.

@@ -36,6 +36,7 @@ Sign in with Google for React Native and Expo apps, on Android and iOS, with one
 - **Every sign-in step, when you want it.** Restore a session when the app starts, offer the accounts on the device, or show the sign-in dialog.
 - **Nonce, domain restriction and revocation.** A nonce for Supabase and Firebase, a Google Workspace domain filter, sign-out and access revocation.
 - **A Sign in with Google button.** Light, dark and neutral themes that follow Google's branding guidelines.
+- **Devices without Google Play services.** An optional browser sign-in for phones such as recent Huawei models.
 - **Expo config plugin.** Reads your client IDs from the plugin options or from your Firebase files.
 - **Jest mock included.** Test your sign-in code without the native module.
 - **Typed results.** A sign-in resolves `success`, `cancelled` or `noSavedCredentialFound`, with type guards for each.
@@ -54,7 +55,7 @@ npx expo install react-native-google-auth
 
 Requirements:
 
-- Android 7.0+ (API 24), on a device with Google Play services
+- Android 7.0+ (API 24). Devices without Google Play services sign in through the browser, once you set it up
 - iOS 15.1+ with React Native 0.81. The library follows the minimum iOS version of your React Native version
 - Expo SDK 52+, in a development build (Expo Go isn't supported)
 

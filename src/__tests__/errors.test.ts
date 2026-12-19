@@ -19,6 +19,12 @@ describe('mapNativeErrorCode', () => {
       GoogleAuthErrorCodes.CONFIG_ERROR
     );
   });
+
+  it('keeps the code of a browser sign-in on a device without a browser', () => {
+    expect(mapNativeErrorCode('NO_BROWSER')).toBe(
+      GoogleAuthErrorCodes.NO_BROWSER
+    );
+  });
 });
 
 describe('isErrorWithCode', () => {

@@ -108,5 +108,8 @@ dependencies {
   implementation "androidx.lifecycle:lifecycle-process:2.8.7"
   implementation "androidx.lifecycle:lifecycle-common:2.8.7"
 
+  // Custom Tabs, for signing in through the browser on devices without Google Play services
+  implementation "androidx.browser:browser:1.8.0"
+
   testImplementation "junit:junit:4.13.2"
 }

@@ -56,6 +56,29 @@ export const configureOptions: PropRow[] = [
     description: 'Sets the OpenID 2.0 realm, for apps that migrate users from OpenID 2.0.',
   },
   {
+    name: 'androidBrowserClientId',
+    type: 'string',
+    default: 'from the Expo config plugin',
+    platform: ['Android'],
+    description:
+      'Turns on the browser sign-in for devices without Google Play services. Pass the Android client ID that has the custom URI scheme enabled.',
+  },
+  {
+    name: 'androidBrowserMode',
+    type: "'fallback' | 'always'",
+    default: "'fallback'",
+    platform: ['Android'],
+    description:
+      "Sets when the browser sign-in is used. `'fallback'` uses it only on devices without Google Play services, and `'always'` uses it on every Android device.",
+  },
+  {
+    name: 'androidBrowserRedirectUri',
+    type: 'string',
+    default: 'the Android client ID in reverse order, then `:/oauth2redirect`',
+    platform: ['Android'],
+    description: 'Sets the address Google sends the user back to after a browser sign-in.',
+  },
+  {
     name: 'androidClientId',
     type: 'string',
     default: 'none',
@@ -147,6 +170,13 @@ export const pluginOptions: PropRow[] = [
     type: 'string',
     default: 'from google-services.json',
     description: 'Sets the web client ID. The plugin gives it to iOS only when you pass it here.',
+  },
+  {
+    name: 'androidBrowserClientId',
+    type: 'string',
+    default: 'none',
+    description:
+      'Turns on the browser sign-in for Android devices without Google Play services, and registers the redirect scheme of this Android client ID.',
   },
   {
     name: 'iosUrlScheme',
@@ -277,6 +307,7 @@ export const errorRows: FactRow[] = [
   },
   { label: '`NO_ACTIVITY`', cells: ["Means that the app isn't in the foreground on Android."] },
   { label: '`NO_VIEW_CONTROLLER`', cells: ['Means that no screen is available to show the dialog on iOS.'] },
+  { label: '`NO_BROWSER`', cells: ['Means that no browser could open the sign-in page, on an Android device without Google Play services.'] },
   { label: '`SIGN_IN_ERROR`', cells: ['Means that the sign-in failed for another reason. The message has the details.'] },
 ];
 

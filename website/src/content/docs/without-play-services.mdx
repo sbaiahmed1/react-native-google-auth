@@ -1,0 +1,89 @@
+---
+title: Devices without Google Play services
+description: Sign in through the browser on Android devices that have no Google Play services, such as recent Huawei phones.
+group: Guides
+order: 8
+---
+
+Sign-in on Android uses Google Play services. On a device without them, such as a recent Huawei phone, every sign-in method rejects. Pass `androidBrowserClientId` to `configure()`, and the library opens Google's sign-in page in a browser tab on those devices instead.
+
+The browser sign-in is off until you set it up. Devices with Google Play services keep the normal sign-in.
+
+## Create the client ID
+
+The browser sign-in uses an **Android** OAuth client, not the web client.
+
+1. Open [Google Cloud console](https://console.cloud.google.com/apis/credentials) and select the Android client of your app.
+1. Under **Advanced settings**, turn on **Enable custom URI scheme**.
+1. Save, and copy the client ID.
+
+Google can take a few minutes to apply the setting. Until then, the sign-in page shows an `invalid_request` error.
+
+## Register the redirect scheme
+
+After the sign-in, Google sends the user back to your app through a URL scheme: the client ID with its parts in reverse order. For `123-abc.apps.googleusercontent.com`, the scheme is `com.googleusercontent.apps.123-abc`.
+
+With Expo, pass the client ID to the config plugin, and run prebuild again:
+
+```json title="app.json"
+{
+  "expo": {
+    "plugins": [
+      [
+        "react-native-google-auth",
+        { "androidBrowserClientId": "123-abc.apps.googleusercontent.com" }
+      ]
+    ]
+  }
+}
+```
+
+Without Expo, add the activity to `android/app/src/main/AndroidManifest.xml`, inside `<application>`:
+
+```xml title="android/app/src/main/AndroidManifest.xml"
+<activity
+  android:name="com.googleauth.BrowserRedirectActivity"
+  android:exported="true">
+  <intent-filter>
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="com.googleusercontent.apps.123-abc" />
+  </intent-filter>
+</activity>
+```
+
+## Turn it on
+
+```tsx
+await GoogleAuth.configure({
+  webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com',
+  androidBrowserClientId: '123-abc.apps.googleusercontent.com',
+});
+```
+
+With the Expo config plugin, you can leave `androidBrowserClientId` out of `configure()`. The library reads the value the plugin wrote.
+
+Your sign-in code stays the same. On a device without Google Play services:
+
+- `signIn()`, `presentSignIn()` and `createAccount()` open Google's sign-in page in a browser tab. When the user closes the tab, the call resolves `cancelled`.
+- `signInSilently()` restores the saved session without showing anything, and resolves `noSavedCredentialFound` when there is none.
+- `getTokens()` and `refreshTokens()` renew the tokens without showing anything.
+- `requestAuthorization()` opens the browser tab only for scopes the user hasn't granted yet.
+- `revokeAccess()` and `signOut()` work as on other devices.
+
+To use the browser on every Android device, also pass `androidBrowserMode: 'always'`.
+
+## Check the ID token on your backend
+
+The ID token of a browser sign-in has the **Android client ID** as its audience (`aud`), not the web client ID. Accept both audiences on your backend, or the sign-in from these devices fails there.
+
+Supabase and Firebase Authentication take a list of accepted client IDs. Add the Android client ID to it.
+
+## What differs from the normal sign-in
+
+- The user types their Google email and password in the browser, because the device has no Google Account to pick. The browser remembers the account for the next time.
+- `requestAuthorization()` rejects with `INVALID_CONFIG` when you pass `offlineAccess: true`. The app uses the authorization code itself, so there is none to send to your backend.
+- The sign-in response always has an `accessToken`.
+- The device needs a browser. Without one, the sign-in rejects with `NO_BROWSER`.
+- The library keeps a refresh token in the encrypted storage of the app, and uses it to renew the session.

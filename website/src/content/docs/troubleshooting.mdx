@@ -19,7 +19,7 @@ Google doesn't recognize the app. Check these points:
 
 ### The sign-in fails on a device without Google Play services
 
-Sign-in on Android needs Google Play services. Call `checkPlayServices()` and offer another sign-in method when `isAvailable` is `false`.
+Sign-in on Android uses Google Play services, which recent Huawei phones don't have. Set up the browser sign-in, as [Devices without Google Play services](/react-native-google-auth/docs/without-play-services) shows. Call `checkPlayServices()` to find out whether a device has them.
 
 ### The app doesn't return from the Google sign-in screen on iOS
 
