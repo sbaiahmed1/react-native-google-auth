@@ -79,7 +79,7 @@ class BrowserSignInTest {
       flow.copy(nonce = "n-1"),
       hostedDomain = "corp.com",
       loginHint = "ada@corp.com",
-      selectAccount = true
+      prompt = BrowserSignIn.PROMPT_SELECT_ACCOUNT
     )
     val params = query(url)
 
@@ -87,6 +87,23 @@ class BrowserSignInTest {
     assertEquals("corp.com", params["hd"])
     assertEquals("ada@corp.com", params["login_hint"])
     assertEquals("select_account", params["prompt"])
+  }
+
+  @Test
+  fun theConsentPromptIsSentAsGiven() {
+    val url = BrowserSignIn.authorizationUrl(clientId, flow, prompt = BrowserSignIn.PROMPT_CONSENT)
+
+    assertEquals("consent", query(url)["prompt"])
+  }
+
+  @Test
+  fun onlyTheRedirectOfTheFlowIsRecognised() {
+    assertTrue(BrowserSignIn.isRedirectOf("$redirectUri?state=state-1&code=abc", redirectUri, "state-1"))
+    assertTrue(BrowserSignIn.isRedirectOf("$redirectUri?error=access_denied&state=state-1", redirectUri, "state-1"))
+    assertFalse(BrowserSignIn.isRedirectOf("$redirectUri?state=other&code=abc", redirectUri, "state-1"))
+    assertFalse(BrowserSignIn.isRedirectOf("$redirectUri?code=abc", redirectUri, "state-1"))
+    assertFalse(BrowserSignIn.isRedirectOf("other.scheme:/oauth2redirect?state=state-1", redirectUri, "state-1"))
+    assertFalse(BrowserSignIn.isRedirectOf("$redirectUri?state=state-1&code=%ZZ", redirectUri, "state-1"))
   }
 
   @Test

@@ -22,6 +22,11 @@ internal object BrowserSignIn {
   /** The scopes of a sign-in: who the user is. */
   val SIGN_IN_SCOPES = listOf("openid", "email", "profile")
 
+  /** Shows the account chooser, also when one account is signed in to the browser. */
+  const val PROMPT_SELECT_ACCOUNT = "select_account"
+  /** Shows the consent screen again. Google then returns a refresh token again. */
+  const val PROMPT_CONSENT = "consent"
+
   private const val CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
   private const val REDIRECT_PATH = ":/oauth2redirect"
 
@@ -88,7 +93,7 @@ internal object BrowserSignIn {
     flow: PendingFlow,
     hostedDomain: String? = null,
     loginHint: String? = null,
-    selectAccount: Boolean = false
+    prompt: String? = null
   ): String {
     val params = linkedMapOf(
       "client_id" to clientId,
@@ -106,21 +111,30 @@ internal object BrowserSignIn {
     flow.nonce?.let { params["nonce"] = it }
     hostedDomain?.takeIf { it.isNotBlank() }?.let { params["hd"] = it }
     loginHint?.takeIf { it.isNotBlank() }?.let { params["login_hint"] = it }
-    if (selectAccount) params["prompt"] = "select_account"
+    prompt?.let { params["prompt"] = it }
     return AUTHORIZATION_ENDPOINT + "?" + formEncode(params)
+  }
+
+  /** Whether an address is the redirect of the flow with this address and state. */
+  fun isRedirectOf(redirect: String, redirectUri: String, state: String): Boolean =
+    redirectParams(redirect, redirectUri, state) != null
+
+  /** The parameters of the redirect of a flow, or null for any other address. */
+  private fun redirectParams(redirect: String, redirectUri: String, state: String): Map<String, String>? {
+    // The address before the query has to be the registered one, exactly
+    val target = redirect.substringBefore('#').substringBefore('?')
+    if (target != redirectUri.substringBefore('?')) return null
+
+    val params = parseQuery(redirect.substringBefore('#').substringAfter('?', "")) ?: return null
+    // Parameters that are part of the registered address come back unchanged
+    val fixed = parseQuery(redirectUri.substringAfter('?', "")) ?: return null
+    if (fixed.any { (name, value) -> params[name] != value }) return null
+    return params.takeIf { it["state"] == state }
   }
 
   /** Read the address Google redirected to. */
   fun readRedirect(redirect: String, flow: PendingFlow): RedirectResult {
-    // The address before the query has to be the registered one, exactly
-    val target = redirect.substringBefore('#').substringBefore('?')
-    if (target != flow.redirectUri.substringBefore('?')) return RedirectResult.NotOurs
-
-    val params = parseQuery(redirect.substringBefore('#').substringAfter('?', "")) ?: return RedirectResult.NotOurs
-    // Parameters that are part of the registered address come back unchanged
-    val fixed = parseQuery(flow.redirectUri.substringAfter('?', "")) ?: return RedirectResult.NotOurs
-    if (fixed.any { (name, value) -> params[name] != value }) return RedirectResult.NotOurs
-    if (params["state"] != flow.state) return RedirectResult.NotOurs
+    val params = redirectParams(redirect, flow.redirectUri, flow.state) ?: return RedirectResult.NotOurs
 
     val error = params["error"]
     if (error != null) {
