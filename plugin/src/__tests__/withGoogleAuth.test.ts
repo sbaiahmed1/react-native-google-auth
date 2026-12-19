@@ -428,6 +428,23 @@ describe('addModularHeadersToPodfile', () => {
     );
   });
 
+  it('accepts a comment after the target declaration', () => {
+    const commented = [
+      "target 'MyApp' do # main app",
+      '  use_expo_modules!',
+      'end',
+      '',
+    ].join('\n');
+
+    expect(
+      addModularHeadersToPodfile(commented)!.split('\n').slice(0, 3)
+    ).toEqual([
+      "target 'MyApp' do # main app",
+      `  ${PODFILE_MODULAR_HEADERS_MARKER}`,
+      "  pod 'GoogleUtilities', :modular_headers => true",
+    ]);
+  });
+
   it('changes nothing on a second run', () => {
     const once = addModularHeadersToPodfile(podfile)!;
 

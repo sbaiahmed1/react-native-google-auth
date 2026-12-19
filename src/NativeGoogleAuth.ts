@@ -148,7 +148,9 @@ export interface SignInOptions {
    *
    * On iOS a restored session cannot carry a new nonce. With a nonce,
    * `signInSilently()` resolves `noSavedCredentialFound` and `signIn()` shows
-   * the sign-in screen.
+   * the sign-in screen. With `credentialManagerMode: 'silent'`, which never
+   * shows UI, `signIn({ nonce })` resolves `noSavedCredentialFound` too: use
+   * `presentSignIn({ nonce })` there.
    */
   nonce?: string;
 }

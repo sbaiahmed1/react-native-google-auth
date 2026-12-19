@@ -595,7 +595,7 @@ const response = await GoogleAuth.presentSignIn({ nonce });
 ```
 
 - Pass the value your auth provider expects in the token. Some compare the raw nonce, others its SHA-256 hash.
-- On iOS a restored session returns the ID token of the original sign-in, which cannot carry a new nonce. With a nonce, `signInSilently()` resolves `noSavedCredentialFound` and `signIn()` shows the sign-in screen.
+- On iOS a restored session returns the ID token of the original sign-in, which cannot carry a new nonce. With a nonce, `signInSilently()` resolves `noSavedCredentialFound`, and `signIn()` shows the sign-in screen. The exception is `credentialManagerMode: 'silent'`, which never shows UI: there `signIn({ nonce })` also resolves `noSavedCredentialFound`, so call `presentSignIn({ nonce })` to sign in with a nonce.
 - A nonce that is not a non-empty string rejects with `INVALID_NONCE`.
 
 ### Sign in with Google Button
