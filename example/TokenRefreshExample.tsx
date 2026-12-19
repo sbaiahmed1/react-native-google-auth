@@ -177,6 +177,21 @@ const TokenRefreshExample: React.FC = () => {
     }
   };
 
+  const handleRevokeAccess = async () => {
+    if (loading) return;
+    setLoading(true);
+    try {
+      await GoogleAuth.revokeAccess();
+      setUser(null);
+      Alert.alert('Access Revoked', 'The app no longer has access');
+    } catch (error) {
+      console.log('Revoke Access Error:', error);
+      Alert.alert('Revoke Access Error', `Failed to revoke access: ${error}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSignOut = async () => {
     if (loading) return;
     setLoading(true);
@@ -260,6 +275,14 @@ const TokenRefreshExample: React.FC = () => {
                   disabled={loading}
                 >
                   <Text style={styles.buttonText}>Request Drive Access</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.button, loading && styles.buttonDisabled]}
+                  onPress={handleRevokeAccess}
+                  disabled={loading}
+                >
+                  <Text style={styles.buttonText}>Revoke Access</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity

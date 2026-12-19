@@ -19,7 +19,6 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialCustomException
 import androidx.credentials.exceptions.NoCredentialException
-import android.credentials.ClearCredentialStateException
 import com.facebook.react.bridge.*
 import com.facebook.react.module.annotations.ReactModule
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -28,7 +27,9 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
@@ -484,44 +485,91 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   override fun signOut(promise: Promise) {
     coroutineScope.launch {
       try {
-        // Clear cached tokens and user info
-        synchronized(credentialLock) {
-          cachedIdToken = null
-          cachedAccessToken = null
-          cachedUserInfo = null
-          tokenExpiresAt = null
-        }
-        
-        // Clear secure storage
-        clearCredentialsSecurely()
-        
-        // Clear credential state from Credential Manager
-        // This includes clearing any restore credentials and cached credentials
-        credentialManager?.let { manager ->
-          withContext(Dispatchers.IO) {
+        clearLocalSession()
+        promise.resolve(null)
+      } catch (e: Exception) {
+        Log.e("GoogleAuth", "Sign out failed: " + (e.localizedMessage ?: "Unknown error"))
+        promise.reject("SIGN_OUT_ERROR", "Sign out failed: " + (e.localizedMessage ?: "Unknown error"), e)
+      }
+    }
+  }
+
+  /** Forget the session on this device: cached tokens, saved profile and Credential Manager state. */
+  private suspend fun clearLocalSession() {
+    // Clears both the in-memory cache and the encrypted storage
+    clearCredentialsSecurely()
+
+    // Clear credential state from Credential Manager, so the next sign-in
+    // does not pick the same account automatically.
+    val manager = credentialManager ?: CredentialManager.create(reactApplicationContext)
+    withContext(Dispatchers.IO) {
+      try {
+        manager.clearCredentialState(ClearCredentialStateRequest())
+        Log.d("GoogleAuth", "Credential state cleared successfully")
+      } catch (e: Exception) {
+        // The local session is gone either way
+        Log.w("GoogleAuth", "Failed to clear credential state: " + (e.localizedMessage ?: "Unknown error"))
+      }
+    }
+  }
+
+  // MARK: - Revoke access
+
+  override fun revokeAccess(promise: Promise) {
+    val email = signedInEmail()
+    if (email == null) {
+      promise.reject("NOT_SIGNED_IN", "Sign in before revoking access")
+      return
+    }
+
+    // Play services revokes every scope granted to the app, whichever scopes
+    // are named here, and drops its cached tokens for the account.
+    val request = RevokeAccessRequest.builder()
+      .setAccount(Account(email, GOOGLE_ACCOUNT_TYPE))
+      .setScopes(REVOKE_SCOPES.map { Scope(it) })
+      .build()
+
+    try {
+      Identity.getAuthorizationClient(reactApplicationContext)
+        .revokeAccess(request)
+        .addOnSuccessListener {
+          coroutineScope.launch {
             try {
-              val clearRequest = ClearCredentialStateRequest()
-              manager.clearCredentialState(clearRequest)
-              Log.d("GoogleAuth", "Credential state cleared successfully")
-            } catch (e: ClearCredentialStateException) {
-              Log.w("GoogleAuth", "Failed to clear credential state: " + (e.message ?: "Unknown error"))
-              // Continue with sign-out even if clearing fails
+              clearLocalSession()
+              promise.resolve(null)
             } catch (e: Exception) {
-              Log.w("GoogleAuth", "Unexpected error clearing credential state: " + (e.localizedMessage ?: "Unknown error"))
-              // Continue with sign-out even if clearing fails
+              promise.reject(
+                "REVOKE_ACCESS_ERROR",
+                "Access was revoked, but the local session could not be cleared: " + (e.localizedMessage ?: "Unknown error")
+              )
             }
           }
         }
-        
-        withContext(Dispatchers.Main) {
-          promise.resolve(null)
+        .addOnFailureListener { e ->
+          Log.e(NAME, "Failed to revoke access: " + (e.localizedMessage ?: "Unknown error"))
+          promise.reject("REVOKE_ACCESS_ERROR", "Failed to revoke access: " + (e.localizedMessage ?: "Unknown error"))
         }
-      } catch (e: Exception) {
-        Log.e("GoogleAuth", "Sign out failed: " + (e.localizedMessage ?: "Unknown error"))
-        withContext(Dispatchers.Main) {
-          promise.reject("SIGN_OUT_ERROR", "Sign out failed: " + (e.localizedMessage ?: "Unknown error"), e)
+    } catch (e: Exception) {
+      promise.reject("REVOKE_ACCESS_ERROR", "Failed to revoke access: " + (e.localizedMessage ?: "Unknown error"))
+    }
+  }
+
+  override fun clearCachedAccessToken(token: String, promise: Promise) {
+    if (token.isBlank()) {
+      promise.reject("INVALID_TOKEN", "clearCachedAccessToken needs the access token to remove")
+      return
+    }
+
+    try {
+      Identity.getAuthorizationClient(reactApplicationContext)
+        .clearToken(ClearTokenRequest.builder().setToken(token).build())
+        .addOnSuccessListener { promise.resolve(null) }
+        .addOnFailureListener { e ->
+          Log.e(NAME, "Failed to clear the cached token: " + (e.localizedMessage ?: "Unknown error"))
+          promise.reject("TOKEN_ERROR", "Failed to clear the cached access token: " + (e.localizedMessage ?: "Unknown error"))
         }
-      }
+    } catch (e: Exception) {
+      promise.reject("TOKEN_ERROR", "Failed to clear the cached access token: " + (e.localizedMessage ?: "Unknown error"))
     }
   }
 
@@ -1318,6 +1366,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     private const val GOOGLE_ACCOUNT_TYPE = "com.google"
     private const val DEVELOPER_SETUP_MESSAGE =
       "Developer console is not set up correctly. Please verify your OAuth 2.0 Client ID configuration in Google Cloud Console and ensure the SHA-1 fingerprint is correctly added."
+    private val REVOKE_SCOPES = listOf("openid", "email", "profile")
     private val USER_FIELDS = listOf("id", "name", "email", "photo", "familyName", "givenName")
   }
 

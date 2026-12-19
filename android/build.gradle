@@ -79,9 +79,10 @@ dependencies {
   implementation "androidx.credentials:credentials:1.3.0"
   implementation "androidx.credentials:credentials-play-services-auth:1.3.0"
 
-  // AuthorizationClient (requestAuthorization). credentials-play-services-auth already brings
-  // this exact version at runtime; it is declared here to compile against it.
-  implementation "com.google.android.gms:play-services-auth:21.1.1"
+  // AuthorizationClient: requestAuthorization, revokeAccess and clearCachedAccessToken.
+  // revokeAccess and clearToken exist from 21.4.0, which is newer than the 21.1.1 that
+  // credentials-play-services-auth brings on its own.
+  implementation "com.google.android.gms:play-services-auth:21.4.0"
   
   // Google Identity Services
   implementation "com.google.android.libraries.identity.googleid:googleid:1.1.1"

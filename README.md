@@ -658,6 +658,28 @@ const checkPlayServices = async () => {
 };
 ```
 
+### Revoke Access
+
+`revokeAccess()` removes the access the user gave to your app and signs them out. Google revokes every scope the app was granted, so the user is asked for consent again the next time. Call it when a user deletes their account.
+
+```typescript
+try {
+  await GoogleAuth.revokeAccess();
+} catch (error) {
+  // 'NOT_SIGNED_IN' when no user is signed in, 'REVOKE_ACCESS_ERROR' otherwise
+}
+```
+
+### Clear a Cached Access Token
+
+On Android, access tokens returned by `requestAuthorization()` are cached on the device. If a Google API rejects a token, remove it from the cache so that the next `requestAuthorization()` call gets a new one:
+
+```typescript
+await GoogleAuth.clearCachedAccessToken(accessToken);
+```
+
+On iOS this does nothing, because tokens are refreshed automatically.
+
 ## 🔍 API Reference
 
 ### GoogleAuth
@@ -672,6 +694,8 @@ const checkPlayServices = async () => {
 - `refreshTokens(): Promise<GoogleTokens>`
 - `isTokenExpired(): Promise<boolean>`
 - `requestAuthorization(params: RequestAuthorizationParams): Promise<AuthorizationResult>`
+- `revokeAccess(): Promise<void>`
+- `clearCachedAccessToken(token: string): Promise<void>`
 - `checkPlayServices(showErrorDialog?: boolean): Promise<PlayServicesInfo>`
 
 #### Types
