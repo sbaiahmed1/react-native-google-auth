@@ -59,5 +59,12 @@ export const handleCredential = (response: CredentialResponse) => {
     // session, and nobody to report it to
     return;
   }
-  state.listeners.forEach((listener) => listener(result));
+  state.listeners.forEach((listener) => {
+    // One failing listener must not keep the sign-in from the others
+    try {
+      listener(result);
+    } catch (error) {
+      console.error('GoogleAuth sign-in listener error:', error);
+    }
+  });
 };

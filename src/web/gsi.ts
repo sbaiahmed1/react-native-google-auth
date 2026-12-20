@@ -23,6 +23,9 @@ export interface IdConfiguration {
 
 /** What One Tap reports through the `prompt()` listener. */
 export interface PromptMomentNotification {
+  // Classic One Tap only: FedCM leaves these out
+  isNotDisplayed?(): boolean;
+  getNotDisplayedReason?(): string | undefined;
   isSkippedMoment(): boolean;
   getSkippedReason(): string | undefined;
   isDismissedMoment(): boolean;
