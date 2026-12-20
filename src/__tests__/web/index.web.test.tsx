@@ -18,9 +18,9 @@ describe('package on the web', () => {
   });
 
   it('passes NOT_IMPLEMENTED through the public API', async () => {
-    await expect(GoogleAuth.getTokens()).rejects.toMatchObject({
-      code: GoogleAuthErrorCodes.NOT_IMPLEMENTED,
-    });
+    await expect(
+      GoogleAuth.requestAuthorization({ scopes: ['email'] })
+    ).rejects.toMatchObject({ code: GoogleAuthErrorCodes.NOT_IMPLEMENTED });
   });
 
   it('passes the web options to the web module', async () => {

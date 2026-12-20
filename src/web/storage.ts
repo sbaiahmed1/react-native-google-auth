@@ -29,10 +29,13 @@ export const forgetSignIn = () => {
   } catch {}
 };
 
-export const hasRememberedSignIn = (): boolean => {
+/** The ID of the user who last signed in on this browser, if any. */
+export const getRememberedUserId = (): string | null => {
   try {
-    return !!storage()?.getItem(KEY);
+    return storage()?.getItem(KEY) || null;
   } catch {
-    return false;
+    return null;
   }
 };
+
+export const hasRememberedSignIn = (): boolean => !!getRememberedUserId();

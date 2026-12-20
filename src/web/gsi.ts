@@ -36,6 +36,11 @@ export interface GoogleAccountsId {
   initialize(config: IdConfiguration): void;
   prompt(listener?: (notification: PromptMomentNotification) => void): void;
   cancel(): void;
+  disableAutoSelect(): void;
+  revoke(
+    hint: string,
+    callback: (response: { successful: boolean; error?: string }) => void
+  ): void;
 }
 
 export interface GoogleAccounts {
