@@ -9,11 +9,10 @@
         "!android/build",
         "src/*.ts",
         "src/*.tsx",
+        "app.plugin.js",
+        "plugin/src/**",
         "example/package.json",
-        "example/android",
-        "!example/android/.gradle",
-        "!example/android/build",
-        "!example/android/app/build"
+        "example/app.json"
       ],
       "outputs": []
     },
@@ -25,10 +24,10 @@
         "ios",
         "src/*.ts",
         "src/*.tsx",
+        "app.plugin.js",
+        "plugin/src/**",
         "example/package.json",
-        "example/ios",
-        "!example/ios/build",
-        "!example/ios/Pods"
+        "example/app.json"
       ],
       "outputs": []
     }

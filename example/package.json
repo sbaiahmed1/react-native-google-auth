@@ -2,35 +2,34 @@
   "name": "react-native-google-auth-example",
   "version": "0.0.1",
   "private": true,
+  "main": "index.js",
   "scripts": {
-    "android": "react-native run-android",
-    "ios": "react-native run-ios",
-    "start": "react-native start",
-    "build:android": "react-native build-android --extra-params \"--no-daemon --console=plain -PreactNativeArchitectures=arm64-v8a\"",
-    "build:ios": "react-native build-ios --mode Debug --verbose"
+    "start": "expo start --dev-client",
+    "android": "yarn workspace react-native-google-auth build:plugin && expo run:android",
+    "ios": "yarn workspace react-native-google-auth build:plugin && expo run:ios",
+    "web": "expo start --web",
+    "prebuild": "yarn workspace react-native-google-auth build:plugin && expo prebuild --clean",
+    "build:android": "cd android && ./gradlew assembleDebug --no-daemon --console=plain -PreactNativeArchitectures=arm64-v8a",
+    "build:ios": "xcodebuild ONLY_ACTIVE_ARCH=YES -workspace ios/GoogleAuthExample.xcworkspace -scheme GoogleAuthExample -configuration Debug -sdk iphonesimulator -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO -quiet",
+    "build:web": "expo export --platform web"
   },
   "dependencies": {
-    "@react-native/new-app-screen": "0.81.0",
-    "react": "19.1.0",
-    "react-native": "0.81.0",
+    "@expo/metro-runtime": "~58.0.19",
+    "expo": "~58.1.4",
+    "expo-status-bar": "~58.0.6",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
     "react-native-get-random-values": "^2.1.0",
-    "react-native-safe-area-context": "^5.5.2"
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-web": "~0.21.4"
   },
   "devDependencies": {
-    "@babel/core": "^7.25.2",
-    "@babel/preset-env": "^7.25.3",
-    "@babel/runtime": "^7.25.0",
-    "@react-native-community/cli": "20.0.0",
-    "@react-native-community/cli-platform-android": "20.0.0",
-    "@react-native-community/cli-platform-ios": "20.0.0",
-    "@react-native/babel-preset": "0.81.0",
-    "@react-native/metro-config": "0.81.0",
-    "@react-native/typescript-config": "0.81.0",
-    "@types/react": "^19.1.0",
-    "react-native-builder-bob": "^0.40.13",
-    "react-native-monorepo-config": "^0.1.9"
+    "@types/react": "^19.3.0",
+    "react-native-builder-bob": "^0.44.1",
+    "react-native-monorepo-config": "^0.4.0"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20.19.0"
   }
 }

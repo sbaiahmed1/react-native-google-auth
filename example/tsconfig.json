@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig",
+  "compilerOptions": {
+    // Stops Expo CLI from generating its own tsconfig
+  }
+}

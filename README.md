@@ -117,7 +117,7 @@ Every method, option and platform difference is on the [docs site](https://sbaia
 
 ## Example app
 
-The [example](./example) folder has an app that uses every method of the library. To run it with your own Google Cloud project, put your client IDs in `example/src/App.tsx`, and replace the URL scheme in `example/ios/GoogleAuthExample/Info.plist` with the one of your iOS client ID. Then run `yarn example android` or `yarn example ios` from the repository root.
+The [example](./example) folder has an Expo app that uses every method of the library. Its native projects aren't committed: `expo prebuild` generates them, and the library's config plugin writes the Google settings. To run it with your own Google Cloud project, put your client IDs in `example/app.json` and `example/src/App.tsx`. Then run `yarn example android` or `yarn example ios` from the repository root.
 
 ## Contributing
 
