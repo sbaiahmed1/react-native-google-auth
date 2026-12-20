@@ -10,7 +10,7 @@
 import type { SignInResponse, Spec } from './NativeGoogleAuth';
 import { createErrorResponse, GoogleAuthErrorCodes } from './errors';
 import { requestAuthorization } from './web/authorize';
-import { handleCredential } from './web/credentials';
+import { handleCredential, isAllowedByHostedDomain } from './web/credentials';
 import { notImplemented } from './web/errors';
 import {
   getGoogleAccounts,
@@ -18,6 +18,7 @@ import {
   type IdConfiguration,
 } from './web/gsi';
 import { initialize, requireAccounts, setIdConfig } from './web/initialize';
+import { decodeIdToken } from './web/jwt';
 import { loadGsi } from './web/loadGsi';
 import { runPrompt, type PromptResult } from './web/prompt';
 import { state } from './web/state';
@@ -116,9 +117,34 @@ const configure = async (params: WebConfigureParams): Promise<void> => {
     // The app turned the option off: drop what an earlier version stored
     forgetSession();
   }
+  dropSessionOutsideHostedDomain();
   // Google Identity Services resets its configuration on each call, so this
   // runs once per configure()
   initialize();
+};
+
+/**
+ * Signs out a session the hosted domain doesn't allow: one restored after a
+ * reload, or one from before configure() set or changed the domain. Google
+ * checks the domain only when the user picks an account.
+ */
+const dropSessionOutsideHostedDomain = () => {
+  const credential = state.lastCredential;
+  if (!credential) {
+    return;
+  }
+  let hd: string | undefined;
+  try {
+    hd = decodeIdToken(credential.idToken).hd;
+  } catch {
+    // A stored token that isn't a JWT can't prove its domain
+    hd = undefined;
+  }
+  if (!isAllowedByHostedDomain(hd)) {
+    // Automatic sign-in would otherwise pick the same account again
+    state.accounts?.id.disableAutoSelect();
+    clearSession();
+  }
 };
 
 state.onCredential = handleCredential;

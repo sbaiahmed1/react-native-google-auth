@@ -25,6 +25,6 @@ An account of another domain rejects with `HOSTED_DOMAIN_MISMATCH`. This happens
 
 On iOS, the rejected account is also signed out.
 
-On the web, Google offers only accounts of the domain when it can. A click on `GoogleAuthButton` with an account of another domain calls `onError` with `HOSTED_DOMAIN_MISMATCH`. A session from before you set the domain isn't checked again: `signIn()` and `signInSilently()` return it as it is. Call `signOut()` when you add or change `hostedDomain`.
+On the web, Google offers only accounts of the domain when it can. A click on `GoogleAuthButton` with an account of another domain calls `onError` with `HOSTED_DOMAIN_MISMATCH`. `configure()` signs out a session of another domain, such as one kept from before you set `hostedDomain`. `signIn()` then starts a new sign-in, and `signInSilently()` resolves `noSavedCredentialFound`.
 
 Check the `hd` claim of the ID token on your backend as well. The check in the app is for the user, and the check on the backend is for security.
