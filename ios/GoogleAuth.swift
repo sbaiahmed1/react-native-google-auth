@@ -116,6 +116,7 @@ class GoogleAuth: NSObject {
     @objc
     func signIn(_ options: [String: Any], resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         let nonce = GoogleAuth.nonce(from: options)
+        let loginHint = GoogleAuth.loginHint(from: options)
         guard isConfigured else {
             reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in", nil)
             return
@@ -139,7 +140,7 @@ class GoogleAuth: NSObject {
             // The same goes for a nonce: a restored ID token cannot carry a new one.
             if self.forceAccountPicker || self.signInMode == "interactive" || nonce != nil {
                 print("GoogleAuth: skipping silent sign-in, showing the account picker")
-                self.performInteractiveSignIn(presentingViewController: presentingViewController, nonce: nonce, resolve: promise.resolve, reject: promise.reject)
+                self.performInteractiveSignIn(presentingViewController: presentingViewController, nonce: nonce, loginHint: loginHint, resolve: promise.resolve, reject: promise.reject)
                 return
             }
 
@@ -151,7 +152,7 @@ class GoogleAuth: NSObject {
                     self.handleSignInSuccess(user: user, resolve: promise.resolve, reject: promise.reject)
                 } else {
                     // No previous sign-in, show interactive sign-in
-                    self.performInteractiveSignIn(presentingViewController: presentingViewController, nonce: nil, resolve: promise.resolve, reject: promise.reject)
+                    self.performInteractiveSignIn(presentingViewController: presentingViewController, nonce: nil, loginHint: loginHint, resolve: promise.resolve, reject: promise.reject)
                 }
             }
         }
@@ -175,13 +176,13 @@ class GoogleAuth: NSObject {
     /// Show the Google sign-in screen for a first sign-in.
     @objc
     func createAccount(_ options: [String: Any], resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
-        presentInteractiveSignIn(nonce: GoogleAuth.nonce(from: options), resolve: resolve, reject: reject)
+        presentInteractiveSignIn(nonce: GoogleAuth.nonce(from: options), loginHint: GoogleAuth.loginHint(from: options), resolve: resolve, reject: reject)
     }
 
     /// Show the Google sign-in screen, for a button tap.
     @objc
     func presentSignIn(_ options: [String: Any], resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
-        presentInteractiveSignIn(nonce: GoogleAuth.nonce(from: options), resolve: resolve, reject: reject)
+        presentInteractiveSignIn(nonce: GoogleAuth.nonce(from: options), loginHint: GoogleAuth.loginHint(from: options), resolve: resolve, reject: reject)
     }
 
     @objc
@@ -231,7 +232,13 @@ class GoogleAuth: NSObject {
         return nonce
     }
 
-    private func presentInteractiveSignIn(nonce: String?, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
+    /// The account to suggest in the sign-in screen, or nil when none was given.
+    private static func loginHint(from options: [String: Any]) -> String? {
+        guard let hint = options["loginHint"] as? String, !hint.isEmpty else { return nil }
+        return hint
+    }
+
+    private func presentInteractiveSignIn(nonce: String?, loginHint: String?, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         guard isConfigured else {
             reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in", nil)
             return
@@ -244,7 +251,7 @@ class GoogleAuth: NSObject {
                 promise.reject("NO_VIEW_CONTROLLER", "No presenting view controller found", nil)
                 return
             }
-            self.performInteractiveSignIn(presentingViewController: presentingViewController, nonce: nonce, resolve: promise.resolve, reject: promise.reject)
+            self.performInteractiveSignIn(presentingViewController: presentingViewController, nonce: nonce, loginHint: loginHint, resolve: promise.resolve, reject: promise.reject)
         }
     }
 
@@ -282,10 +289,10 @@ class GoogleAuth: NSObject {
     }
 
     /// Show the Google sign-in screen. The caller holds the session reservation.
-    private func performInteractiveSignIn(presentingViewController: UIViewController, nonce: String?, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
+    private func performInteractiveSignIn(presentingViewController: UIViewController, nonce: String?, loginHint: String?, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         GIDSignIn.sharedInstance.signIn(
             withPresenting: presentingViewController,
-            hint: nil,
+            hint: loginHint,
             additionalScopes: configuredScopes.isEmpty ? nil : configuredScopes,
             nonce: nonce
         ) { [weak self] result, error in

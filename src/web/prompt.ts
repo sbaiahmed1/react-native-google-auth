@@ -27,10 +27,12 @@ export const runPrompt = ({
   autoSelect,
   context,
   nonce,
+  loginHint,
 }: {
   autoSelect: boolean;
   context?: 'signin' | 'signup' | 'use';
   nonce?: string;
+  loginHint?: string;
 }): Promise<PromptResult> => {
   let accounts: ReturnType<typeof requireAccounts>;
   try {
@@ -52,6 +54,7 @@ export const runPrompt = ({
     auto_select: autoSelect,
     context: context ?? state.config?.web?.context,
     nonce,
+    login_hint: loginHint,
   });
 
   return new Promise<PromptResult>((resolve, reject) => {

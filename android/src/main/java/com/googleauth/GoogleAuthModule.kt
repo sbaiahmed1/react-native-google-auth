@@ -298,7 +298,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         "interactive" -> BrowserStep.INTERACTIVE
         else -> BrowserStep.AUTO
       }
-      browserSignIn(promise, nonce, step)
+      browserSignIn(promise, nonce, step, loginHintFrom(options))
       return
     }
     launchSignIn(promise) { activity ->
@@ -328,7 +328,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   override fun signInSilently(options: ReadableMap, promise: Promise) {
     val nonce = nonceFrom(options)
     if (usesBrowserSignIn()) {
-      browserSignIn(promise, nonce, BrowserStep.SILENT)
+      browserSignIn(promise, nonce, BrowserStep.SILENT, loginHintFrom(options))
       return
     }
     launchSignIn(promise) { activity -> silentSignInResult(activity, autoSelect = true, nonce = nonce) }
@@ -338,7 +338,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   override fun createAccount(options: ReadableMap, promise: Promise) {
     val nonce = nonceFrom(options)
     if (usesBrowserSignIn()) {
-      browserSignIn(promise, nonce, BrowserStep.INTERACTIVE)
+      browserSignIn(promise, nonce, BrowserStep.INTERACTIVE, loginHintFrom(options))
       return
     }
     launchSignIn(promise) { activity -> performCreateAccount(activity, nonce) }
@@ -348,10 +348,21 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   override fun presentSignIn(options: ReadableMap, promise: Promise) {
     val nonce = nonceFrom(options)
     if (usesBrowserSignIn()) {
-      browserSignIn(promise, nonce, BrowserStep.INTERACTIVE)
+      browserSignIn(promise, nonce, BrowserStep.INTERACTIVE, loginHintFrom(options))
       return
     }
     launchSignIn(promise) { activity -> performInteractiveSignIn(activity, nonce) }
+  }
+
+  /**
+   * The account to suggest, or null when none was given. Only the browser
+   * sign-in can use it: Credential Manager's account sheet takes no hint.
+   */
+  private fun loginHintFrom(options: ReadableMap): String? {
+    if (!options.hasKey("loginHint") || options.getType("loginHint") != ReadableType.String) {
+      return null
+    }
+    return options.getString("loginHint")?.takeIf { it.isNotEmpty() }
   }
 
   /** The nonce of a sign-in call, or null when none was given. */
@@ -740,7 +751,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     return synchronized(credentialLock) { sessionGeneration }
   }
 
-  private fun browserSignIn(promise: Promise, nonce: String?, step: BrowserStep) {
+  private fun browserSignIn(promise: Promise, nonce: String?, step: BrowserStep, loginHint: String?) {
     if (!isConfigured) {
       promise.reject("NOT_CONFIGURED", "GoogleAuth must be configured before signing in")
       return
@@ -781,7 +792,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
           scopes = BrowserSignIn.SIGN_IN_SCOPES + configuredScopes.orEmpty(),
           nonce = nonce,
           prompt = if (step == BrowserStep.INTERACTIVE) BrowserSignIn.PROMPT_SELECT_ACCOUNT else null,
-          loginHint = null
+          loginHint = loginHint
         )
       } catch (e: HostedDomainMismatchException) {
         promise.reject("HOSTED_DOMAIN_MISMATCH", e.message ?: "The account is not in the configured hosted domain")

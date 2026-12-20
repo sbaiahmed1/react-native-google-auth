@@ -79,19 +79,30 @@ const handleError = (error: any, operation: string) => {
   throw error;
 };
 
-// Only known options reach native code, and a nonce has to be usable.
+// Only known options reach native code, and each has to be usable.
 const toNativeSignInOptions = (options?: SignInOptions): SignInOptions => {
+  const nativeOptions: SignInOptions = {};
   const nonce = options?.nonce;
-  if (nonce === undefined) {
-    return {};
+  if (nonce !== undefined) {
+    if (typeof nonce !== 'string' || nonce.length === 0) {
+      throw createErrorResponse(
+        GoogleAuthErrorCodes.INVALID_NONCE,
+        'nonce must be a non-empty string'
+      );
+    }
+    nativeOptions.nonce = nonce;
   }
-  if (typeof nonce !== 'string' || nonce.length === 0) {
-    throw createErrorResponse(
-      GoogleAuthErrorCodes.INVALID_NONCE,
-      'nonce must be a non-empty string'
-    );
+  const loginHint = options?.loginHint;
+  if (loginHint !== undefined) {
+    if (typeof loginHint !== 'string' || loginHint.trim().length === 0) {
+      throw createErrorResponse(
+        GoogleAuthErrorCodes.INVALID_CONFIG,
+        'loginHint must be a non-empty string'
+      );
+    }
+    nativeOptions.loginHint = loginHint;
   }
-  return { nonce };
+  return nativeOptions;
 };
 
 const withSignInOptions = <T,>(
