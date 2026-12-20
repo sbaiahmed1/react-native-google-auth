@@ -186,6 +186,13 @@ export function mapNativeErrorCode(nativeCode: string): GoogleAuthErrorCode {
     case 'AUTHORIZATION_ERROR':
       return GoogleAuthErrorCodes.AUTHORIZATION_ERROR;
 
+    // Google Identity Services on the web
+    case 'popup_closed':
+    case 'access_denied':
+      return GoogleAuthErrorCodes.SIGN_IN_CANCELLED;
+    case 'popup_failed_to_open':
+      return GoogleAuthErrorCodes.AUTHORIZATION_ERROR;
+
     case 'REVOKE_ACCESS_ERROR':
       return GoogleAuthErrorCodes.REVOKE_ACCESS_ERROR;
 

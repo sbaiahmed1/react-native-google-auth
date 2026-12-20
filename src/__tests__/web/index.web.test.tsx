@@ -18,9 +18,9 @@ describe('package on the web', () => {
   });
 
   it('passes NOT_IMPLEMENTED through the public API', async () => {
-    await expect(
-      GoogleAuth.requestAuthorization({ scopes: ['email'] })
-    ).rejects.toMatchObject({ code: GoogleAuthErrorCodes.NOT_IMPLEMENTED });
+    await expect(GoogleAuth.presentSignIn()).rejects.toMatchObject({
+      code: GoogleAuthErrorCodes.NOT_IMPLEMENTED,
+    });
   });
 
   it('passes the web options to the web module', async () => {
@@ -37,6 +37,24 @@ describe('package on the web', () => {
     );
     delete (window as { google?: unknown }).google;
   });
+});
+
+it('opens the authorization popup synchronously through the public API', async () => {
+  const requestAccessToken = jest.fn();
+  Object.assign(window, {
+    google: {
+      accounts: {
+        id: { initialize: jest.fn() },
+        oauth2: { initTokenClient: () => ({ requestAccessToken }) },
+      },
+    },
+  });
+  await GoogleAuth.configure({ webClientId: 'web.apps.googleusercontent.com' });
+
+  GoogleAuth.requestAuthorization({ scopes: ['email'] });
+
+  expect(requestAccessToken).toHaveBeenCalledTimes(1);
+  delete (window as { google?: unknown }).google;
 });
 
 it('adds and removes sign-in listeners on the web', () => {

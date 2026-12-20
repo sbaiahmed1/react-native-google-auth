@@ -3,11 +3,13 @@
  * file in place of NativeGoogleAuth.ts, so the package imports without a
  * TurboModule. Codegen ignores files with a platform suffix.
  *
- * Sign-in on the web is built on Google Identity Services. The methods it
- * doesn't cover yet reject with NOT_IMPLEMENTED.
+ * Sign-in on the web is built on Google Identity Services. What it can't do,
+ * such as opening the account picker without a click on Google's button,
+ * rejects with NOT_IMPLEMENTED.
  */
 import type { SignInResponse, Spec } from './NativeGoogleAuth';
 import { createErrorResponse, GoogleAuthErrorCodes } from './errors';
+import { requestAuthorization } from './web/authorize';
 import { handleCredential } from './web/credentials';
 import { notImplemented } from './web/errors';
 import { getGoogleAccounts, type IdConfiguration } from './web/gsi';
@@ -242,7 +244,7 @@ const GoogleAuthWeb: Spec = {
   isTokenExpired: async () =>
     !state.lastCredential || Date.now() >= state.lastCredential.expiresAt,
 
-  requestAuthorization: () => notImplemented('requestAuthorization'),
+  requestAuthorization,
   revokeAccess: async () => {
     const accounts = requireAccounts();
     // Google Identity Services revokes by user: the signed-in one, or the one

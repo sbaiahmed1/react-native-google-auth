@@ -1,5 +1,4 @@
 import GoogleAuthWeb, { GoogleAuthScopes } from '../../NativeGoogleAuth.web';
-import { GoogleAuthErrorCodes } from '../../errors';
 
 describe('web module', () => {
   it('has the same scopes as the native spec', () => {
@@ -11,20 +10,6 @@ describe('web module', () => {
 
     expect({ ...GoogleAuthScopes }).toEqual({ ...native.GoogleAuthScopes });
   });
-
-  it.each(['requestAuthorization'] as const)(
-    '%s rejects with NOT_IMPLEMENTED',
-    async (method) => {
-      const call = GoogleAuthWeb[method] as (
-        ...args: unknown[]
-      ) => Promise<unknown>;
-
-      await expect(call({})).rejects.toMatchObject({
-        code: GoogleAuthErrorCodes.NOT_IMPLEMENTED,
-        message: `${method}() is not available on the web yet`,
-      });
-    }
-  );
 
   it('reports the token as expired', async () => {
     await expect(GoogleAuthWeb.isTokenExpired()).resolves.toBe(true);

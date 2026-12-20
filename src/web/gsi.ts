@@ -43,8 +43,56 @@ export interface GoogleAccountsId {
   ): void;
 }
 
+/** What the OAuth popup reports. Reference: https://developers.google.com/identity/oauth2/web/reference/js-reference */
+export interface OAuthResponse {
+  /** Token client only */
+  access_token?: string;
+  /** Code client only */
+  code?: string;
+  /** The scopes granted, space-separated */
+  scope?: string;
+  /** An OAuth error, such as access_denied */
+  error?: string;
+  error_description?: string;
+  error_uri?: string;
+}
+
+/** A failure outside OAuth: popup_failed_to_open, popup_closed or unknown */
+export interface OAuthPopupError {
+  type: string;
+  message?: string;
+}
+
+interface OAuthClientConfig {
+  client_id: string;
+  scope: string;
+  include_granted_scopes?: boolean;
+  login_hint?: string;
+  hd?: string;
+  callback: (response: OAuthResponse) => void;
+  error_callback?: (error: OAuthPopupError) => void;
+}
+
+export interface TokenClientConfig extends OAuthClientConfig {
+  prompt?: string;
+}
+
+export interface CodeClientConfig extends OAuthClientConfig {
+  ux_mode?: 'popup' | 'redirect';
+  select_account?: boolean;
+}
+
+export interface GoogleAccountsOAuth2 {
+  initTokenClient(config: TokenClientConfig): {
+    requestAccessToken(): void;
+  };
+  initCodeClient(config: CodeClientConfig): { requestCode(): void };
+}
+
 export interface GoogleAccounts {
   id: GoogleAccountsId;
+  /** The script loads both; typed optional so a partial mock is caught */
+  oauth2?: GoogleAccountsOAuth2;
 }
 
 /** `window.google.accounts`, once the script has loaded. */

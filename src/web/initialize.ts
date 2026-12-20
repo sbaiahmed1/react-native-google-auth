@@ -2,7 +2,7 @@ import { createErrorResponse, GoogleAuthErrorCodes } from '../errors';
 import type { GoogleAccounts, IdConfiguration } from './gsi';
 import { state } from './state';
 
-const withoutUndefined = <T extends object>(value: T): T =>
+export const withoutUndefined = <T extends object>(value: T): T =>
   Object.fromEntries(
     Object.entries(value).filter(([, field]) => field !== undefined)
   ) as T;

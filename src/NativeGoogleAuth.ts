@@ -255,6 +255,8 @@ export interface RequestAuthorizationParams {
    *
    * On iOS a server auth code is returned whenever a web client ID is
    * configured, and only when the user is asked for consent.
+   *
+   * On the web the result then has a server auth code and no access token.
    */
   offlineAccess?: boolean;
 
