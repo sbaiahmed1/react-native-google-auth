@@ -343,6 +343,9 @@ const GoogleAuthWeb: Spec = {
   // Whether Google Identity Services has loaded. Like Android, resolves false
   // rather than rejecting.
   checkPlayServices: async () => ({ isAvailable: !!getGoogleAccounts() }),
+
+  // App Check of GoogleSignIn exists on iOS only
+  enableAppCheck: async () => {},
 };
 
 export default GoogleAuthWeb;

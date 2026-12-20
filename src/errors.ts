@@ -33,6 +33,9 @@ export const GoogleAuthErrorCodes = {
   AUTHORIZATION_ERROR: 'AUTHORIZATION_ERROR',
   REVOKE_ACCESS_ERROR: 'REVOKE_ACCESS_ERROR',
 
+  // App Check could not be set up (iOS)
+  APP_CHECK_ERROR: 'APP_CHECK_ERROR',
+
   // Platform-specific errors
   NO_ACTIVITY: 'NO_ACTIVITY', // Android
   NO_VIEW_CONTROLLER: 'NO_VIEW_CONTROLLER', // iOS
@@ -195,6 +198,8 @@ export function mapNativeErrorCode(nativeCode: string): GoogleAuthErrorCode {
 
     case 'REVOKE_ACCESS_ERROR':
       return GoogleAuthErrorCodes.REVOKE_ACCESS_ERROR;
+    case 'APP_CHECK_ERROR':
+      return GoogleAuthErrorCodes.APP_CHECK_ERROR;
 
     case 'IN_PROGRESS':
       return GoogleAuthErrorCodes.IN_PROGRESS;

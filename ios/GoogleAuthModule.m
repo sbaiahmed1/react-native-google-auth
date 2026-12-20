@@ -164,6 +164,28 @@ RCT_EXPORT_METHOD(clearCachedAccessToken:(NSString *)token
     [invocation invoke];
 }
 
+RCT_EXPORT_METHOD(enableAppCheck:(NSDictionary *)params
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+    Class GoogleAuthClass = NSClassFromString(@"GoogleAuth");
+    id googleAuth = GoogleAuthClass ? [GoogleAuthClass performSelector:@selector(shared)] : nil;
+    SEL selector = @selector(enableAppCheck:resolve:reject:);
+    if (![googleAuth respondsToSelector:selector]) {
+        reject(@"APP_CHECK_ERROR", @"GoogleAuth native implementation is not available", nil);
+        return;
+    }
+
+    NSDictionary *options = params ?: @{};
+    NSMethodSignature *signature = [googleAuth methodSignatureForSelector:selector];
+    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+    [invocation setTarget:googleAuth];
+    [invocation setSelector:selector];
+    [invocation setArgument:&options atIndex:2];
+    [invocation setArgument:&resolve atIndex:3];
+    [invocation setArgument:&reject atIndex:4];
+    [invocation invoke];
+}
+
 // MARK: - Token Management
 
 RCT_EXPORT_METHOD(getTokens:(RCTPromiseResolveBlock)resolve

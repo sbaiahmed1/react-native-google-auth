@@ -8,6 +8,8 @@ import * as os from 'os';
 import * as path from 'path';
 
 import withGoogleAuth, {
+  APP_ATTEST_ENTITLEMENT,
+  updateAppAttestEntitlement,
   ANDROID_BROWSER_CLIENT_ID_RESOURCE,
   ANDROID_BROWSER_GENERATED_MARKER_RESOURCE,
   ANDROID_BROWSER_GENERATED_META,
@@ -713,5 +715,38 @@ describe('app.plugin.js', () => {
     expect(pkg.files).toEqual(
       expect.arrayContaining(['app.plugin.js', 'plugin/build'])
     );
+  });
+});
+
+describe('iosAppCheck', () => {
+  it('sets the App Attest environment to production', () => {
+    expect(updateAppAttestEntitlement({ other: true }, true)).toEqual({
+      other: true,
+      [APP_ATTEST_ENTITLEMENT]: 'production',
+    });
+  });
+
+  it('leaves the entitlements alone without the option', () => {
+    const entitlements = { [APP_ATTEST_ENTITLEMENT]: 'development' };
+    expect(updateAppAttestEntitlement(entitlements, undefined)).toBe(
+      entitlements
+    );
+  });
+
+  it('adds the entitlement during prebuild', async () => {
+    const withPlugin = (withGoogleAuth as any)(baseConfig(), {
+      iosClientId: IOS_CLIENT_ID,
+      iosAppCheck: true,
+    });
+    const result: any = await compileModsAsync(withPlugin, {
+      projectRoot,
+      platforms: ['ios'],
+      introspect: true,
+      assertMissingModProviders: false,
+    });
+
+    expect(result._internal.modResults.ios.entitlements).toMatchObject({
+      [APP_ATTEST_ENTITLEMENT]: 'production',
+    });
   });
 });
