@@ -122,6 +122,46 @@ describe('signIn on the web', () => {
   });
 
   it.each([
+    ['signIn', (options: object) => GoogleAuthWeb.signIn(options)],
+    [
+      'createAccount',
+      (options: object) => GoogleAuthWeb.createAccount(options),
+    ],
+  ])('%s passes the login hint to One Tap', async (_, call) => {
+    await configure();
+    call({ loginHint: 'ada@example.com' });
+
+    expect(gsi.initialize).toHaveBeenLastCalledWith(
+      expect.objectContaining({ login_hint: 'ada@example.com' })
+    );
+  });
+
+  it('signInSilently passes the login hint to One Tap', async () => {
+    await configure();
+    localStorage.setItem(STORAGE_KEY, '1001');
+    GoogleAuthWeb.signInSilently({ loginHint: 'ada@example.com' });
+
+    expect(gsi.initialize).toHaveBeenLastCalledWith(
+      expect.objectContaining({ login_hint: 'ada@example.com' })
+    );
+  });
+
+  it('drops the login hint from the next prompt', async () => {
+    await configure();
+    GoogleAuthWeb.signIn({ loginHint: 'ada@example.com' });
+    gsi.listener()({
+      isSkippedMoment: () => true,
+      getSkippedReason: () => 'auto_cancel',
+      isDismissedMoment: () => false,
+      getDismissedReason: () => undefined,
+    });
+    await Promise.resolve();
+    GoogleAuthWeb.signIn({});
+
+    expect(gsi.initialize.mock.lastCall[0]).not.toHaveProperty('login_hint');
+  });
+
+  it.each([
     [
       'not displayed',
       { notDisplayed: 'opt_out_or_no_session' },

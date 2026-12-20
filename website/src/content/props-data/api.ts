@@ -157,6 +157,13 @@ export const signInOptions: PropRow[] = [
     default: 'none',
     description: 'Puts this value in the ID token as the `nonce` claim.',
   },
+  {
+    name: 'loginHint',
+    type: 'string',
+    default: 'none',
+    description:
+      "Suggests an account, by its email address or the `sub` of an earlier ID token. Google preselects it or fills it in, and the user can still pick another. It works on iOS, on the web and in the browser sign-in on Android, because Android's account sheet takes no hint.",
+  },
 ];
 
 export const authorizationParams: PropRow[] = [

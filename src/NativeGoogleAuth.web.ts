@@ -7,7 +7,7 @@
  * such as opening the account picker without a click on Google's button,
  * rejects with NOT_IMPLEMENTED.
  */
-import type { SignInResponse, Spec } from './NativeGoogleAuth';
+import type { SignInOptions, SignInResponse, Spec } from './NativeGoogleAuth';
 import { createErrorResponse, GoogleAuthErrorCodes } from './errors';
 import { requestAuthorization } from './web/authorize';
 import {
@@ -177,7 +177,10 @@ const validSession = (): SignInResponse | null => {
  * so an unconfigured or busy module reports that rather than "no saved
  * credential".
  */
-const silentPrompt = (nonce?: string): Promise<PromptResult> => {
+const silentPrompt = ({
+  nonce,
+  loginHint,
+}: SignInOptions): Promise<PromptResult> => {
   try {
     requireAccounts();
   } catch (error) {
@@ -198,7 +201,7 @@ const silentPrompt = (nonce?: string): Promise<PromptResult> => {
   if (!hasRememberedSignIn()) {
     return Promise.resolve(NO_CREDENTIAL);
   }
-  return runPrompt({ autoSelect: true, nonce });
+  return runPrompt({ autoSelect: true, nonce, loginHint });
 };
 
 const notSignedIn = () =>
@@ -246,12 +249,21 @@ const GoogleAuthWeb: Spec = {
       return Promise.resolve(session);
     }
     return mode === 'silent'
-      ? silentPrompt(options.nonce)
-      : runPrompt({ autoSelect: true, nonce: options.nonce });
+      ? silentPrompt(options)
+      : runPrompt({
+          autoSelect: true,
+          nonce: options.nonce,
+          loginHint: options.loginHint,
+        });
   },
-  signInSilently: (options) => silentPrompt(options.nonce),
+  signInSilently: (options) => silentPrompt(options),
   createAccount: (options) =>
-    runPrompt({ autoSelect: false, context: 'signup', nonce: options.nonce }),
+    runPrompt({
+      autoSelect: false,
+      context: 'signup',
+      nonce: options.nonce,
+      loginHint: options.loginHint,
+    }),
   presentSignIn: () =>
     notImplemented(
       'presentSignIn',

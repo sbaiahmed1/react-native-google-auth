@@ -123,6 +123,34 @@ describe('explicit sign-in methods', () => {
     expect(mockNative.presentSignIn).not.toHaveBeenCalled();
   });
 
+  it.each(signInMethods)(
+    '%s passes the login hint to native code',
+    async (method) => {
+      mockNative[method].mockResolvedValue(success);
+
+      await GoogleAuth[method]({
+        nonce: 'abc123',
+        loginHint: 'ada@example.com',
+      });
+
+      expect(mockNative[method]).toHaveBeenCalledWith({
+        nonce: 'abc123',
+        loginHint: 'ada@example.com',
+      });
+    }
+  );
+
+  it.each([
+    ['an empty login hint', ''],
+    ['a blank login hint', '  '],
+    ['a non-string login hint', 42],
+  ])('rejects %s without calling native code', async (_name, loginHint) => {
+    await expect(GoogleAuth.signIn({ loginHint } as any)).rejects.toMatchObject(
+      { code: GoogleAuthErrorCodes.INVALID_CONFIG }
+    );
+    expect(mockNative.signIn).not.toHaveBeenCalled();
+  });
+
   it('passes native rejections through', async () => {
     const error = { code: 'NOT_CONFIGURED', message: 'configure first' };
     mockNative.presentSignIn.mockRejectedValue(error);

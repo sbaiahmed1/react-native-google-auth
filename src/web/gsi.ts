@@ -32,6 +32,8 @@ export interface IdConfiguration {
   auto_select?: boolean;
   hd?: string;
   nonce?: string;
+  /** An email address or `sub`: Google skips the account choice for it */
+  login_hint?: string;
   context?: 'signin' | 'signup' | 'use';
   cancel_on_tap_outside?: boolean;
   itp_support?: boolean;

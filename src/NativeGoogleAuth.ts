@@ -100,6 +100,7 @@ export interface ConfigureParams {
 
   /**
    * @deprecated Not implemented: this option has no effect on either platform.
+   * Pass `loginHint` to the sign-in call instead.
    */
   accountName?: string;
 
@@ -183,6 +184,16 @@ export interface SignInOptions {
    * `presentSignIn({ nonce })` there.
    */
   nonce?: string;
+
+  /**
+   * The email address, or the `sub` of an earlier ID token, of the account to
+   * suggest. Google preselects it or fills it in, and the user can still
+   * pick another account. A restored session is returned as it is.
+   *
+   * Used by the sign-in screen on iOS, by One Tap on the web, and by the
+   * browser sign-in on Android. Android's account sheet takes no hint.
+   */
+  loginHint?: string;
 }
 
 export interface User {
