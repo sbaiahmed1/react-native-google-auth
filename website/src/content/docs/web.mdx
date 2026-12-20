@@ -36,7 +36,7 @@ Options for the web go in `web`, which iOS and Android ignore:
 
 <PropsTable rows={webOptions} />
 
-If your site sends a Content Security Policy, add `https://accounts.google.com/gsi/client` to `script-src`, and `https://accounts.google.com/gsi/` to `frame-src` and `connect-src`.
+If your site sends a Content Security Policy, add `https://accounts.google.com/gsi/client` to `script-src`, `https://accounts.google.com/gsi/` to `frame-src` and `connect-src`, and `https://accounts.google.com/gsi/style` to `style-src`.
 
 ## Sign in with the button
 
@@ -86,7 +86,7 @@ The browser never gets a refresh token, and signing in returns no access token. 
 
 ## Keep the session across a reload
 
-By default, the session ends when the page reloads, and `getCurrentUser()` returns `null`. Turn on `persistSession` to keep the user and the ID token in `localStorage` until the token expires, about an hour after the sign-in:
+By default, the session ends when the page reloads, and `getCurrentUser()` returns `null`. Turn on `persistSession` to keep the user and the ID token in `localStorage`. A reload restores the session while its ID token is valid, about an hour after the sign-in:
 
 ```tsx
 await GoogleAuth.configure({
@@ -95,7 +95,7 @@ await GoogleAuth.configure({
 });
 ```
 
-Any script on your page can read the stored ID token. Leave the option off when your server stores the session itself, for example in a cookie.
+The stored token stays in `localStorage` after it expires, until `signOut()` removes it, or a `configure()` after a reload finds it expired. Any script on your page can read it. Leave the option off when your server stores the session itself, for example in a cookie.
 
 ## Browsers
 

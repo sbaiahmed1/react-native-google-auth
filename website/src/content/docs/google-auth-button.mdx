@@ -9,7 +9,7 @@ platforms: ['iOS', 'Android', 'Web']
 import PropsTable from '../../components/PropsTable.astro';
 import { buttonProps } from '../props-data/api';
 
-`GoogleAuthButton` draws a button that follows the [branding guidelines](https://developers.google.com/identity/branding-guidelines) of Google. It only draws the button, so call a sign-in method in `onPress`.
+`GoogleAuthButton` draws a button that follows the [branding guidelines](https://developers.google.com/identity/branding-guidelines) of Google. On iOS and Android it only draws the button, so call a sign-in method in `onPress`. On the web it is Google's own button, which signs in by itself: see [On the web](#on-the-web).
 
 ## Usage
 
@@ -20,6 +20,8 @@ export function SignInButton() {
   return <GoogleAuthButton onPress={() => GoogleAuth.presentSignIn()} />;
 }
 ```
+
+The web doesn't call `onPress`. Pass `onSignIn` and `onError` as well when your app runs on the web.
 
 A dark, round button with another label:
 
