@@ -52,7 +52,7 @@ On the web, `GoogleAuthButton` is Google's own button. Clicking it signs in by i
 
 The button is the dependable way to sign in on the web. `signIn()`, `signInSilently()` and `createAccount()` show Google's One Tap prompt instead, and the browser doesn't always show it. After the user closes One Tap, Google doesn't show it again for a while, and some browsers never show it. The call then resolves `cancelled` or `noSavedCredentialFound`.
 
-A sign-in can also arrive when no call waits for it, for example a One Tap result after the call gave up. To get those, add a listener:
+A sign-in can also arrive when no call waits for it, for example a One Tap result after the call gave up, or another account the user picked during `refreshTokens()`. To get those, add a listener:
 
 ```tsx
 useEffect(

@@ -331,7 +331,7 @@ export const methodRows: FactRow[] = [
   {
     label: '`addSignInListener(listener)`',
     cells: [
-      'Calls `listener` with each sign-in on the web that no call waits for, such as a late One Tap result, and returns a function that removes it. Does nothing on iOS and Android.',
+      'Calls `listener` with each sign-in on the web that no call waits for, such as a late One Tap result or another account picked during `refreshTokens()`, and returns a function that removes it. Does nothing on iOS and Android.',
     ],
   },
   {

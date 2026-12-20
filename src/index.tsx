@@ -248,7 +248,8 @@ export const GoogleAuth = {
   /**
    * Web only: calls `listener` for each sign-in that no pending call waits
    * for, such as a click on Google's button or a One Tap result that arrives
-   * after `signIn()` settled. Returns a function that removes the listener.
+   * after `signIn()` settled, or another account picked during
+   * `refreshTokens()`. Returns a function that removes the listener.
    * Does nothing on iOS and Android, where every sign-in comes from a call.
    */
   addSignInListener: (listener: SignInListener): (() => void) => {

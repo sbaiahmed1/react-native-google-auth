@@ -7,6 +7,7 @@ const NOW = 1900000000 * 1000;
 
 let GoogleAuthWeb: typeof GoogleAuthWebType;
 let gsi: ReturnType<typeof installGsi>;
+let webState: typeof import('../../web/state').state;
 
 const base64Url = (value: object) =>
   Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -49,6 +50,7 @@ beforeEach(async () => {
   gsi = installGsi();
   jest.isolateModules(() => {
     GoogleAuthWeb = require('../../NativeGoogleAuth.web').default;
+    webState = require('../../web/state').state;
   });
   await GoogleAuthWeb.configure({ webClientId: CLIENT_ID });
 });
@@ -136,6 +138,31 @@ describe('refreshTokens on the web', () => {
     });
     expect(gsi.initialize).toHaveBeenLastCalledWith(
       expect.objectContaining({ auto_select: true })
+    );
+  });
+
+  it('tells the sign-in listeners when the user picks another account', async () => {
+    await signIn();
+    const listener = jest.fn();
+    webState.listeners.add(listener);
+
+    const refreshed = GoogleAuthWeb.refreshTokens();
+    gsi.callback()({ credential: idToken() });
+    await refreshed;
+    expect(listener).not.toHaveBeenCalled();
+
+    const switched = GoogleAuthWeb.refreshTokens();
+    gsi.callback()({ credential: idToken({ sub: '2002' }) });
+
+    await expect(switched).resolves.toMatchObject({ accessToken: null });
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'success',
+        data: expect.objectContaining({
+          user: expect.objectContaining({ id: '2002' }),
+        }),
+      })
     );
   });
 
