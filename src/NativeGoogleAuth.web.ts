@@ -274,7 +274,9 @@ const GoogleAuthWeb: Spec = {
   // The browser gets no refresh token: a new ID token comes from One Tap with
   // automatic sign-in, which may show UI. It never opens a popup.
   refreshTokens: async () => {
-    const previousUserId = state.lastCredential?.user.id;
+    // After a reload without persistSession, only the remembered ID is left
+    const previousUserId =
+      state.lastCredential?.user.id ?? getRememberedUserId();
     const result = await runPrompt({ autoSelect: true });
     if (result.type !== 'success') {
       throw createErrorResponse(
