@@ -3,13 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Platform,
   ScrollView,
-  StatusBar,
   StyleSheet,
   Switch,
   Text,
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import {
   GoogleAuth,
   GoogleAuthButton,
@@ -295,10 +295,7 @@ function Example() {
       style={[styles.screen, { backgroundColor: palette.background }]}
       edges={['top', 'left', 'right']}
     >
-      <StatusBar
-        barStyle={isDark ? 'light-content' : 'dark-content'}
-        backgroundColor={palette.background}
-      />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Text style={[styles.title, { color: palette.text }]}>

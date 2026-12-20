@@ -1,5 +1,6 @@
-import { AppRegistry } from 'react-native';
-import App from './src/App';
-import { name as appName } from './app.json';
+import { registerRootComponent } from 'expo';
 
-AppRegistry.registerComponent(appName, () => App);
+import App from './src/App';
+
+// Registers the app as 'main', in a native build and on the web.
+registerRootComponent(App);

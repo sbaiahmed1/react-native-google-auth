@@ -1,4 +1,27 @@
 {
-  "name": "GoogleAuthExample",
-  "displayName": "GoogleAuthExample"
+  "expo": {
+    "name": "GoogleAuthExample",
+    "slug": "react-native-google-auth-example",
+    "scheme": "googleauth-example",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "googleauth.example",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "googleauth.example"
+    },
+    "plugins": [
+      [
+        "../app.plugin.js",
+        {
+          "iosClientId": "113079111701-d5prah7tuib9jt47g1t948v9kn38l3gh.apps.googleusercontent.com",
+          "webClientId": "113079111701-d91tmclfhambj5f0ul3fk5t81opa6o79.apps.googleusercontent.com",
+          "androidBrowserClientId": "113079111701-d5prah7tuib9jt47g1t948v9kn38l3gh.apps.googleusercontent.com"
+        }
+      ]
+    ]
+  }
 }

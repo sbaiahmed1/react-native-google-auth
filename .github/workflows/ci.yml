@@ -131,7 +131,7 @@ jobs:
           path: ${{ env.TURBO_CACHE_DIR }}
           # turbo only hashes files inside the example workspace, so the library's
           # own sources are part of the cache key: a change to them must rebuild.
-          key: ${{ runner.os }}-turborepo-android-${{ hashFiles('yarn.lock', 'package.json', 'android/**', 'src/**', 'example/package.json', 'example/android/**') }}
+          key: ${{ runner.os }}-turborepo-android-${{ hashFiles('yarn.lock', 'package.json', 'android/**', 'src/**', 'app.plugin.js', 'plugin/src/**', 'example/package.json', 'example/app.json') }}
 
       - name: Check turborepo cache for Android
         run: |
@@ -160,9 +160,17 @@ jobs:
           path: |
             ~/.gradle/wrapper
             ~/.gradle/caches
-          key: ${{ runner.os }}-gradle-${{ hashFiles('example/android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: ${{ runner.os }}-gradle-${{ hashFiles('yarn.lock') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
+
+      # The example's native projects are not committed: prebuild generates them
+      # from example/app.json, through the library's own config plugin.
+      - name: Generate the example's Android project
+        if: env.turbo_cache_hit != 1
+        run: |
+          yarn build:plugin
+          yarn example expo prebuild --platform android --no-install
 
       - name: Build example for Android
         env:
@@ -180,6 +188,7 @@ jobs:
   build-ios:
     runs-on: macos-latest
     env:
+      XCODE_VERSION: 26
       TURBO_CACHE_DIR: .turbo/ios
     steps:
       - name: Checkout
@@ -194,7 +203,7 @@ jobs:
           path: ${{ env.TURBO_CACHE_DIR }}
           # turbo only hashes files inside the example workspace, so the library's
           # own sources are part of the cache key: a change to them must rebuild.
-          key: ${{ runner.os }}-turborepo-ios-${{ hashFiles('yarn.lock', 'package.json', '*.podspec', 'ios/**', 'src/**', 'example/package.json', 'example/ios/Podfile', 'example/ios/Podfile.lock', 'example/ios/GoogleAuthExample/**') }}
+          key: ${{ runner.os }}-turborepo-ios-${{ hashFiles('yarn.lock', 'package.json', '*.podspec', 'ios/**', 'src/**', 'app.plugin.js', 'plugin/src/**', 'example/package.json', 'example/app.json') }}
       - name: Check turborepo cache for iOS
         run: |
           TURBO_CACHE_STATUS=$(node -p "($(yarn turbo run build:ios --cache-dir="${{ env.TURBO_CACHE_DIR }}" --dry=json)).tasks.find(t => t.task === 'build:ios').cache.status")
@@ -203,23 +212,20 @@ jobs:
           fi
 
 
-      - name: Cache cocoapods
+      - name: Use appropriate Xcode version
         if: env.turbo_cache_hit != 1
-        uses: actions/cache@v4
+        uses: maxim-lobanov/setup-xcode@v1
         with:
-          path: |
-            **/ios/Pods
-          key: ${{ runner.os }}-cocoapods-${{ hashFiles('example/ios/Podfile', 'example/ios/Podfile.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cocoapods-
-      # Always run pod install, even when the Pods cache is restored: it also
-      # generates the codegen files under ios/build, which are not cached.
-      - name: Install cocoapods
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      # The example's native projects are not committed: prebuild generates them
+      # from example/app.json, through the library's own config plugin, and
+      # installs the pods.
+      - name: Generate the example's iOS project
         if: env.turbo_cache_hit != 1
         run: |
-          cd example
-          bundle install
-          bundle exec pod install --project-directory=ios
+          yarn build:plugin
+          yarn example expo prebuild --platform ios
 
       - name: Build example for iOS
         run: |
@@ -228,8 +234,8 @@ jobs:
     runs-on: macos-latest
     env:
       XCODE_VERSION: 26
-      # React Native's SwiftPM tooling (`react-native spm add`) is newer than the
-      # example app's React Native, so the bare app pins its own versions.
+      # A bare React Native CLI app, with its own pinned versions: the Expo
+      # example does not use `react-native spm add`.
       RN_VERSION: 0.88.1
       RN_CLI_VERSION: 20.2.0
       APP_DIR: ${{ github.workspace }}/../SpmApp
@@ -251,7 +257,7 @@ jobs:
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
 
       # A bare app consumes the library the way a SwiftPM user does: from the packed
-      # tarball, through React Native's `spm` tooling. The example app stays on
+      # tarball, through React Native's `spm` tooling. The Expo example app uses
       # CocoaPods, which the build-ios job covers.
       - name: Create a bare app that uses SwiftPM
         run: |

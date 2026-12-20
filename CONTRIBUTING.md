@@ -61,7 +61,7 @@ We welcome various types of contributions to improve React Native Google authent
 This project is a monorepo managed using [Yarn workspaces](https://yarnpkg.com/features/workspaces). It contains the following packages:
 
 - The library package in the root directory.
-- An example app in the `example/` directory.
+- An Expo example app in the `example/` directory.
 
 To get started with the project, make sure you have the correct version of [Node.js](https://nodejs.org/) installed. See the [`.nvmrc`](./.nvmrc) file for the version used in this project.
 
@@ -77,9 +77,13 @@ The [example app](/example/) demonstrates usage of the library. You need to run 
 
 It is configured to use the local version of the library, so any changes you make to the library's source code will be reflected in the example app. Changes to the library's JavaScript code will be reflected in the example app without a rebuild, but native code changes will require a rebuild of the example app.
 
-If you want to use Android Studio or XCode to edit the native code, you can open the `example/android` or `example/ios` directories respectively in those editors. To edit the Objective-C or Swift files, open `example/ios/GoogleAuthExample.xcworkspace` in XCode and find the source files at `Pods > Development Pods > react-native-google-auth`.
+The example is an Expo app, and its `android` and `ios` folders aren't committed. `yarn example android` and `yarn example ios` generate them with `expo prebuild` on the first run, from `example/app.json` and the library's config plugin. After you change `app.json` or the plugin, regenerate them. This also builds the plugin first:
 
-To edit the Java or Kotlin files, open `example/android` in Android studio and find the source files at `react-native-google-auth` under `Android`.
+```sh
+yarn example prebuild
+```
+
+To edit the native code in Android Studio or Xcode, generate the folders first. Then open `example/android` in Android Studio and find the Kotlin files at `react-native-google-auth` under `Android`. Or open `example/ios/GoogleAuthExample.xcworkspace` in Xcode and find the Swift files at `Pods > Development Pods > react-native-google-auth`.
 
 You can use various commands from the root directory to work with the project.
 
@@ -104,7 +108,7 @@ yarn example ios
 To confirm that the app is running with the new architecture, you can check the Metro logs for a message like this:
 
 ```sh
-Running "GoogleAuthExample" with {"fabric":true,"initialProps":{"concurrentRoot":true},"rootTag":1}
+Running "main" with {"fabric":true,"initialProps":{"concurrentRoot":true},"rootTag":1}
 ```
 
 Note the `"fabric":true` and `"concurrentRoot":true` properties.
@@ -180,6 +184,7 @@ The `package.json` file contains various scripts for common tasks:
 - `yarn example start`: start the Metro server for the example app.
 - `yarn example android`: run the example app on Android.
 - `yarn example ios`: run the example app on iOS.
+- `yarn example prebuild`: generate the example's `android` and `ios` folders again.
 
 ### Sending a pull request
 
