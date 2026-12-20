@@ -44,24 +44,7 @@ export const toSignInResponse = (
   };
 };
 
-/**
- * The callback given to google.accounts.id.initialize(). A pending sign-in
- * call gets the token; otherwise, for example after a click on Google's
- * button or a late One Tap result, the sign-in listeners do.
- */
-export const handleCredential = (response: CredentialResponse) => {
-  if (state.pending) {
-    state.pending.onCredential(response);
-    return;
-  }
-  let result: SignInResponse;
-  try {
-    result = toSignInResponse(response);
-  } catch {
-    // An account outside the hosted domain, or a token that isn't a JWT: no
-    // session, and nobody to report it to
-    return;
-  }
+const notifyListeners = (result: SignInResponse) => {
   state.listeners.forEach((listener) => {
     // One failing listener must not keep the sign-in from the others
     try {
@@ -70,4 +53,38 @@ export const handleCredential = (response: CredentialResponse) => {
       console.error('GoogleAuth sign-in listener error:', error);
     }
   });
+};
+
+/**
+ * The callback given to google.accounts.id.initialize(). A click on a
+ * GoogleAuthButton goes to that button's onSignIn or onError. A pending
+ * sign-in call gets the token; otherwise, for example after a late One Tap
+ * result, the sign-in listeners do.
+ */
+export const handleCredential = (response: CredentialResponse) => {
+  const button =
+    response.state !== undefined
+      ? state.buttons.get(response.state)
+      : undefined;
+  const pending = state.pending;
+  if (pending) {
+    // The pending call settles with this token too
+    pending.onCredential(response);
+    if (!button) {
+      return;
+    }
+  }
+  let result: SignInResponse;
+  try {
+    result = toSignInResponse(response);
+  } catch (error) {
+    // An account outside the hosted domain, or a token that isn't a JWT: no
+    // session. Only a button has someone to report it to.
+    button?.onError?.(error);
+    return;
+  }
+  button?.onSignIn?.(result);
+  if (!pending) {
+    notifyListeners(result);
+  }
 };

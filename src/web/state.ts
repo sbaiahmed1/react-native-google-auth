@@ -8,6 +8,12 @@ import type { WebConfigureParams } from './types';
 
 export type SignInListener = (response: SignInResponse) => void;
 
+/** The callbacks of a mounted GoogleAuthButton. */
+export interface ButtonCallbacks {
+  onSignIn?: (response: SignInResponse) => void;
+  onError?: (error: unknown) => void;
+}
+
 /** A sign-in promise waiting for an ID token. */
 export interface PendingSignIn {
   onCredential: (response: CredentialResponse) => void;
@@ -25,6 +31,12 @@ export const state: {
   pending: PendingSignIn | null;
   /** Called for sign-ins that no pending call is waiting for */
   listeners: Set<SignInListener>;
+  /** Mounted buttons, by the state string each passes to renderButton() */
+  buttons: Map<string, ButtonCallbacks>;
+  /** Called after each initialize() and failed configure(): buttons redraw */
+  initializeListeners: Set<() => void>;
+  /** Why the last configure() failed, for the buttons to report */
+  configureError: unknown;
   lastCredential: {
     idToken: string;
     user: User;
@@ -38,5 +50,8 @@ export const state: {
   onCredential: () => {},
   pending: null,
   listeners: new Set(),
+  buttons: new Map(),
+  initializeListeners: new Set(),
+  configureError: null,
   lastCredential: null,
 };

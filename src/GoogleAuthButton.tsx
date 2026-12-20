@@ -5,10 +5,12 @@ import type {
   TextStyle,
   ViewStyle,
 } from 'react-native';
+import type { SignInResponse } from './NativeGoogleAuth';
 
 export type GoogleAuthButtonTheme = 'light' | 'dark' | 'neutral';
 export type GoogleAuthButtonShape = 'rectangular' | 'pill';
 export type GoogleAuthButtonVariant = 'standard' | 'icon';
+export type GoogleAuthButtonSize = 'large' | 'medium' | 'small';
 
 export interface GoogleAuthButtonProps
   extends Omit<PressableProps, 'children' | 'style'> {
@@ -40,8 +42,54 @@ export interface GoogleAuthButtonProps
   /** Style of the button container, for example margins or a width. */
   style?: StyleProp<ViewStyle>;
 
-  /** Style of the label, for example a custom `fontFamily`. */
+  /**
+   * Style of the label, for example a custom `fontFamily`. Ignored on the
+   * web, where Google draws the label.
+   */
   textStyle?: StyleProp<TextStyle>;
+
+  /**
+   * On the web the button is Google's own, and a click signs in by itself:
+   * `onPress` isn't called there. These props apply to the web only.
+   */
+
+  /**
+   * Called with the result when a click on the button signed in.
+   * @platform web
+   */
+  onSignIn?: (response: SignInResponse) => void;
+
+  /**
+   * Called when a click on the button didn't sign in, for example with an
+   * account outside `hostedDomain`, or when Google's script didn't load.
+   * @platform web
+   */
+  onError?: (error: unknown) => void;
+
+  /**
+   * Height of Google's button: 40, 32 or 20 pixels. Default: 'large'.
+   * @platform web
+   */
+  size?: GoogleAuthButtonSize;
+
+  /**
+   * Minimum width of Google's button in pixels, at most 400.
+   * @platform web
+   */
+  width?: number;
+
+  /**
+   * Language of Google's button, such as 'fr'. Default: the browser's.
+   * Google translates its label when `label` isn't one of its three texts.
+   * @platform web
+   */
+  locale?: string;
+
+  /**
+   * Position of the Google logo. Default: 'left'.
+   * @platform web
+   */
+  logoAlignment?: 'left' | 'center';
 }
 
 const COLORS: Record<
@@ -67,7 +115,8 @@ const RECTANGULAR_RADIUS = 4;
  * A "Sign in with Google" button that follows Google's branding guidelines
  * (https://developers.google.com/identity/branding-guidelines).
  *
- * It only draws the button: call a sign-in method in `onPress`.
+ * It only draws the button: call a sign-in method in `onPress`. On the web it
+ * is Google's own button, which signs in by itself: see `onSignIn`.
  *
  * @example
  * <GoogleAuthButton onPress={() => GoogleAuth.signIn()} />
@@ -80,6 +129,13 @@ export function GoogleAuthButton({
   style,
   textStyle,
   disabled,
+  // Web only
+  onSignIn: _onSignIn,
+  onError: _onError,
+  size: _size,
+  width: _width,
+  locale: _locale,
+  logoAlignment: _logoAlignment,
   ...pressableProps
 }: GoogleAuthButtonProps) {
   const colors = COLORS[theme] ?? COLORS.light;

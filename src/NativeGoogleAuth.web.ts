@@ -12,7 +12,11 @@ import { createErrorResponse, GoogleAuthErrorCodes } from './errors';
 import { requestAuthorization } from './web/authorize';
 import { handleCredential } from './web/credentials';
 import { notImplemented } from './web/errors';
-import { getGoogleAccounts, type IdConfiguration } from './web/gsi';
+import {
+  getGoogleAccounts,
+  type GoogleAccounts,
+  type IdConfiguration,
+} from './web/gsi';
 import { initialize, requireAccounts, setIdConfig } from './web/initialize';
 import { loadGsi } from './web/loadGsi';
 import { runPrompt, type PromptResult } from './web/prompt';
@@ -81,9 +85,17 @@ const configure = async (params: WebConfigureParams): Promise<void> => {
     );
   }
 
-  const accounts = await loadGsi({ injectScript: web.loadScript !== false });
+  let accounts: GoogleAccounts;
+  try {
+    accounts = await loadGsi({ injectScript: web.loadScript !== false });
+  } catch (error) {
+    state.configureError = error;
+    state.initializeListeners.forEach((listener) => listener());
+    throw error;
+  }
 
   state.accounts = accounts;
+  state.configureError = null;
   setIdConfig({
     client_id: webClientId,
     // One callback for every ID token: One Tap, automatic sign-in and the button
@@ -193,7 +205,7 @@ const GoogleAuthWeb: Spec = {
     if (mode === 'interactive') {
       return notImplemented(
         'signIn',
-        "credentialManagerMode: 'interactive' is not available on the web: Google's account picker opens only from a click on Google's own button"
+        "credentialManagerMode: 'interactive' is not available on the web: Google's account picker opens only from a click on Google's own button. Render <GoogleAuthButton>, which draws it"
       );
     }
     // Restore the session when its ID token is still valid, as on native. A
@@ -212,7 +224,7 @@ const GoogleAuthWeb: Spec = {
   presentSignIn: () =>
     notImplemented(
       'presentSignIn',
-      "presentSignIn() is not available on the web: Google's sign-in dialog opens only from a click on Google's own button. Use signIn() to show One Tap"
+      "presentSignIn() is not available on the web: Google's sign-in dialog opens only from a click on Google's own button. Render <GoogleAuthButton>, which draws it, or call signIn() to show One Tap"
     ),
   // Google Identity Services has no session query: what this browser
   // remembers is the answer

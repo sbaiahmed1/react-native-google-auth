@@ -302,12 +302,12 @@ describe('createAccount and presentSignIn on the web', () => {
     await expect(signedIn).resolves.toEqual(ada);
   });
 
-  it('presentSignIn points to One Tap', async () => {
+  it('presentSignIn points to the button and to One Tap', async () => {
     await configure();
 
     await expect(GoogleAuthWeb.presentSignIn({})).rejects.toMatchObject({
       code: GoogleAuthErrorCodes.NOT_IMPLEMENTED,
-      message: expect.stringContaining('signIn()'),
+      message: expect.stringMatching(/<GoogleAuthButton>.*signIn\(\)/),
     });
   });
 });
