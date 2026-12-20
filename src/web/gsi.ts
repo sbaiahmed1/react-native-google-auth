@@ -21,8 +21,18 @@ export interface IdConfiguration {
   use_fedcm_for_button?: boolean;
 }
 
+/** What One Tap reports through the `prompt()` listener. */
+export interface PromptMomentNotification {
+  isSkippedMoment(): boolean;
+  getSkippedReason(): string | undefined;
+  isDismissedMoment(): boolean;
+  getDismissedReason(): string | undefined;
+}
+
 export interface GoogleAccountsId {
   initialize(config: IdConfiguration): void;
+  prompt(listener?: (notification: PromptMomentNotification) => void): void;
+  cancel(): void;
 }
 
 export interface GoogleAccounts {

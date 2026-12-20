@@ -8,10 +8,14 @@
  */
 import type { Spec } from './NativeGoogleAuth';
 import { createErrorResponse, GoogleAuthErrorCodes } from './errors';
+import { handleCredential } from './web/credentials';
 import { notImplemented } from './web/errors';
 import { getGoogleAccounts, type IdConfiguration } from './web/gsi';
+import { initialize, setIdConfig } from './web/initialize';
 import { loadGsi } from './web/loadGsi';
+import { runPrompt, type PromptResult } from './web/prompt';
 import { state } from './web/state';
+import { hasRememberedSignIn } from './web/storage';
 import type { WebConfigureParams } from './web/types';
 
 /**
@@ -71,7 +75,8 @@ const configure = async (params: WebConfigureParams): Promise<void> => {
 
   const accounts = await loadGsi({ injectScript: web.loadScript !== false });
 
-  const config: IdConfiguration = {
+  state.accounts = accounts;
+  setIdConfig({
     client_id: webClientId,
     // One callback for every ID token: One Tap, automatic sign-in and the button
     callback: (response) => state.onCredential(response),
@@ -81,24 +86,43 @@ const configure = async (params: WebConfigureParams): Promise<void> => {
     cancel_on_tap_outside: web.cancelOnTapOutside,
     itp_support: web.itpSupport,
     use_fedcm_for_button: web.useFedcmForButton,
-  };
+  } satisfies IdConfiguration);
+  state.config = params;
   // Google Identity Services resets its configuration on each call, so this
   // runs once per configure()
-  accounts.id.initialize(
-    Object.fromEntries(
-      Object.entries(config).filter(([, value]) => value !== undefined)
-    ) as unknown as IdConfiguration
-  );
-  state.config = params;
+  initialize();
 };
+
+state.onCredential = handleCredential;
+
+const NO_CREDENTIAL = { type: 'noSavedCredentialFound', data: null } as const;
 
 const GoogleAuthWeb: Spec = {
   configure,
 
-  signIn: () => notImplemented('signIn'),
-  signInSilently: () => notImplemented('signInSilently'),
-  createAccount: () => notImplemented('createAccount'),
-  presentSignIn: () => notImplemented('presentSignIn'),
+  signIn: (options): Promise<PromptResult> => {
+    if (state.config?.credentialManagerMode === 'interactive') {
+      return notImplemented(
+        'signIn',
+        "credentialManagerMode: 'interactive' is not available on the web: no API opens Google's account picker. Render <GoogleAuthButton> instead"
+      );
+    }
+    return runPrompt({ autoSelect: true, nonce: options.nonce });
+  },
+  signInSilently: async (options): Promise<PromptResult> => {
+    // Nobody signed in on this browser: don't show One Tap
+    if (!hasRememberedSignIn()) {
+      return NO_CREDENTIAL;
+    }
+    return runPrompt({ autoSelect: true, nonce: options.nonce });
+  },
+  createAccount: (options) =>
+    runPrompt({ autoSelect: false, context: 'signup', nonce: options.nonce }),
+  presentSignIn: () =>
+    notImplemented(
+      'presentSignIn',
+      "presentSignIn() is not available on the web: no API opens Google's sign-in dialog. Render <GoogleAuthButton> instead"
+    ),
   hasPreviousSignIn: () => notImplemented('hasPreviousSignIn'),
 
   signOut: () => notImplemented('signOut'),

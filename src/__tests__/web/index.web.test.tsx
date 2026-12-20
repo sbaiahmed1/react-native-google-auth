@@ -38,3 +38,14 @@ describe('package on the web', () => {
     delete (window as { google?: unknown }).google;
   });
 });
+
+it('adds and removes sign-in listeners on the web', () => {
+  const { state } = jest.requireActual('../../web/state');
+  const listener = jest.fn();
+
+  const unsubscribe = GoogleAuth.addSignInListener(listener);
+  expect(state.listeners.has(listener)).toBe(true);
+
+  unsubscribe();
+  expect(state.listeners.has(listener)).toBe(false);
+});
