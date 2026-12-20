@@ -78,17 +78,18 @@ export enum GoogleAuthScopes {
 
 const configure = async (params: WebConfigureParams): Promise<void> => {
   const { webClientId, hostedDomain, web = {} } = params;
-  if (!webClientId?.trim()) {
-    throw createErrorResponse(
-      GoogleAuthErrorCodes.EMPTY_CLIENT_ID,
-      'webClientId is required on the web: pass the client ID of your "Web application" OAuth client'
-    );
-  }
 
   let accounts: GoogleAccounts;
   try {
+    if (!webClientId?.trim()) {
+      throw createErrorResponse(
+        GoogleAuthErrorCodes.EMPTY_CLIENT_ID,
+        'webClientId is required on the web: pass the client ID of your "Web application" OAuth client'
+      );
+    }
     accounts = await loadGsi({ injectScript: web.loadScript !== false });
   } catch (error) {
+    // Mounted buttons report it, and so do the ones mounted later
     state.configureError = error;
     state.initializeListeners.forEach((listener) => listener());
     throw error;

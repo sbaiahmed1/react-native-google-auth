@@ -44,15 +44,17 @@ export const toSignInResponse = (
   };
 };
 
+const callSafely = (callback: () => void) => {
+  try {
+    callback();
+  } catch (error) {
+    console.error('GoogleAuth sign-in listener error:', error);
+  }
+};
+
 const notifyListeners = (result: SignInResponse) => {
-  state.listeners.forEach((listener) => {
-    // One failing listener must not keep the sign-in from the others
-    try {
-      listener(result);
-    } catch (error) {
-      console.error('GoogleAuth sign-in listener error:', error);
-    }
-  });
+  // One failing listener must not keep the sign-in from the others
+  state.listeners.forEach((listener) => callSafely(() => listener(result)));
 };
 
 /**
@@ -80,10 +82,11 @@ export const handleCredential = (response: CredentialResponse) => {
   } catch (error) {
     // An account outside the hosted domain, or a token that isn't a JWT: no
     // session. Only a button has someone to report it to.
-    button?.onError?.(error);
+    callSafely(() => button?.onError?.(error));
     return;
   }
-  button?.onSignIn?.(result);
+  // A throwing onSignIn must not keep the sign-in from the listeners
+  callSafely(() => button?.onSignIn?.(result));
   if (!pending) {
     notifyListeners(result);
   }

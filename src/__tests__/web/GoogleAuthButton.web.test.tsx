@@ -144,6 +144,16 @@ describe('GoogleAuthButton on the web', () => {
     expect(gsi.options()).not.toHaveProperty('text');
   });
 
+  it.each(['constructor', 'toString'])(
+    'leaves out the text for the label %s',
+    async (label) => {
+      await configure();
+      await render({ label });
+
+      expect(gsi.options()).not.toHaveProperty('text');
+    }
+  );
+
   it('draws again when a prop changes', async () => {
     await configure();
     await render({ theme: 'light' });
@@ -224,6 +234,24 @@ describe('GoogleAuthButton on the web', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it('still tells the listeners when onSignIn throws', async () => {
+    await configure();
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const listener = jest.fn();
+    webState.listeners.add(listener);
+    await render({
+      onSignIn: () => {
+        throw new Error('boom');
+      },
+    });
+
+    expect(() =>
+      gsi.callback()({ credential: idToken(), state: gsi.options().state })
+    ).not.toThrow();
+    expect(listener).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
   it('reports an account outside the hosted domain to onError', async () => {
     await configure({ hostedDomain: 'example.com' });
     const onError = jest.fn();
@@ -264,6 +292,24 @@ describe('GoogleAuthButton on the web', () => {
     );
   });
 
+  it('reports a missing webClientId to onError, now and on a later mount', async () => {
+    const onError = jest.fn();
+    await render({ onError });
+
+    await act(() =>
+      GoogleAuthWeb.configure({ webClientId: '' }).catch(() => {})
+    );
+
+    const missing = expect.objectContaining({
+      code: GoogleAuthErrorCodes.EMPTY_CLIENT_ID,
+    });
+    expect(onError).toHaveBeenCalledWith(missing);
+    const later = jest.fn();
+    act(() => root.render(null));
+    await act(() => root.render(<GoogleAuthButton onError={later} />));
+    expect(later).toHaveBeenCalledWith(missing);
+  });
+
   it('forgets the button when it unmounts', async () => {
     await configure();
     await render();
@@ -274,10 +320,14 @@ describe('GoogleAuthButton on the web', () => {
     expect(webState.buttons.size).toBe(0);
   });
 
-  it('blocks clicks when disabled', async () => {
+  it('blocks clicks and keyboard focus when disabled', async () => {
     await configure();
     await render({ disabled: true });
 
     expect(getComputedStyle(host()).pointerEvents).toBe('none');
+    expect(host().hasAttribute('inert')).toBe(true);
+
+    await render({ disabled: false });
+    expect(host().hasAttribute('inert')).toBe(false);
   });
 });
