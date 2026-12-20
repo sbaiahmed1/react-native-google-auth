@@ -122,10 +122,13 @@
     "expo": "^58.1.4",
     "expo-module-scripts": "^3.5.4",
     "jest": "^29.7.0",
+    "jest-environment-jsdom": "^29.7.0",
     "prettier": "^3.0.3",
     "react": "19.3.0",
+    "react-dom": "19.3.0",
     "react-native": "0.88.2",
     "react-native-builder-bob": "^0.40.13",
+    "react-native-web": "~0.21.4",
     "react-test-renderer": "19.3.0",
     "release-it": "^20.2.1",
     "turbo": "^1.10.7",
@@ -151,11 +154,44 @@
   ],
   "packageManager": "yarn@3.6.1",
   "jest": {
-    "preset": "@react-native/jest-preset",
-    "modulePathIgnorePatterns": [
-      "<rootDir>/example/node_modules",
-      "<rootDir>/lib/",
-      "<rootDir>/website/"
+    "projects": [
+      {
+        "displayName": "native",
+        "preset": "@react-native/jest-preset",
+        "modulePathIgnorePatterns": [
+          "<rootDir>/example/node_modules",
+          "<rootDir>/lib/",
+          "<rootDir>/website/"
+        ],
+        "testPathIgnorePatterns": [
+          "/node_modules/",
+          "<rootDir>/src/__tests__/web/"
+        ]
+      },
+      {
+        "displayName": "web",
+        "testEnvironment": "jsdom",
+        "testMatch": [
+          "<rootDir>/src/__tests__/web/**/*.test.ts?(x)"
+        ],
+        "moduleFileExtensions": [
+          "web.tsx",
+          "web.ts",
+          "web.js",
+          "tsx",
+          "ts",
+          "js",
+          "json"
+        ],
+        "moduleNameMapper": {
+          "^react-native$": "react-native-web"
+        },
+        "modulePathIgnorePatterns": [
+          "<rootDir>/example/node_modules",
+          "<rootDir>/lib/",
+          "<rootDir>/website/"
+        ]
+      }
     ]
   },
   "commitlint": {
