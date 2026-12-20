@@ -3,7 +3,7 @@ import { createErrorResponse, GoogleAuthErrorCodes } from '../errors';
 import type { CredentialResponse } from './gsi';
 import { decodeIdToken, userFromClaims } from './jwt';
 import { state } from './state';
-import { rememberSignIn } from './storage';
+import { rememberSignIn, saveSession } from './storage';
 
 /**
  * Turns an ID token from Google Identity Services into a sign-in response,
@@ -33,6 +33,9 @@ export const toSignInResponse = (
     user,
     expiresAt: (claims.exp ?? 0) * 1000,
   };
+  if (state.config?.web?.persistSession) {
+    saveSession(state.lastCredential);
+  }
   rememberSignIn(user.id);
 
   return {

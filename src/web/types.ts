@@ -25,6 +25,15 @@ export interface WebOptions {
   /** Use the browser's FedCM sign-in for Google's button. Default: false. */
   useFedcmForButton?: boolean;
   /**
+   * Keep the session across reloads: the user and the ID token are stored in
+   * localStorage until the token expires (about an hour). After a reload,
+   * getCurrentUser(), getTokens() and signInSilently() return them without
+   * showing One Tap. Any script on the page can read the stored ID token, so
+   * leave this off when the app keeps its own session, for example in a
+   * cookie set by its server. Default: false.
+   */
+  persistSession?: boolean;
+  /**
    * How long a sign-in waits for One Tap to report a result, in milliseconds.
    * Browsers may never report one. Default: 60000.
    */

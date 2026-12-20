@@ -156,6 +156,9 @@ function Example() {
           // The same web client, for sign-in in a browser
           webClientId:
             '113079111701-d91tmclfhambj5f0ul3fk5t81opa6o79.apps.googleusercontent.com',
+          // In a browser, keep the session across reloads until the ID token
+          // expires. Ignored on iOS and Android.
+          web: { persistSession: true },
           scopes: [GoogleAuthScopes.EMAIL, GoogleAuthScopes.PROFILE],
           // Turns on the browser sign-in for devices without Google Play services
           androidBrowserClientId:

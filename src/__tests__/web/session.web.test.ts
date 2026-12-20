@@ -196,3 +196,104 @@ describe('revokeAccess on the web', () => {
     await expect(GoogleAuthWeb.hasPreviousSignIn()).resolves.toBe(true);
   });
 });
+
+describe('restoring the session', () => {
+  const SESSION_KEY = 'react-native-google-auth:session';
+
+  const reload = async (web: object = {}) => {
+    jest.isolateModules(() => {
+      GoogleAuthWeb = require('../../NativeGoogleAuth.web').default;
+    });
+    await GoogleAuthWeb.configure({
+      webClientId: CLIENT_ID,
+      web,
+    } as Parameters<typeof GoogleAuthWeb.configure>[0]);
+  };
+
+  it('signIn and signInSilently return a valid session without One Tap', async () => {
+    await signIn();
+    gsi.prompt.mockClear();
+
+    await expect(GoogleAuthWeb.signIn({})).resolves.toMatchObject({
+      type: 'success',
+      data: { idToken: idToken(), user: { id: '1001' } },
+    });
+    await expect(GoogleAuthWeb.signInSilently({})).resolves.toMatchObject({
+      type: 'success',
+    });
+    expect(gsi.prompt).not.toHaveBeenCalled();
+  });
+
+  it('shows One Tap for a nonce or an expired token', async () => {
+    await signIn();
+    gsi.prompt.mockClear();
+    GoogleAuthWeb.signIn({ nonce: 'n-1' });
+    expect(gsi.prompt).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps nothing but the user ID by default', async () => {
+    await signIn();
+
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    await reload();
+    await expect(GoogleAuthWeb.getCurrentUser()).resolves.toBeNull();
+  });
+
+  it('restores the session after a reload with persistSession', async () => {
+    await reload({ persistSession: true });
+    await signIn();
+    expect(localStorage.getItem(SESSION_KEY)).toContain(idToken());
+
+    await reload({ persistSession: true });
+    gsi.prompt.mockClear();
+
+    await expect(GoogleAuthWeb.getCurrentUser()).resolves.toMatchObject({
+      id: '1001',
+    });
+    await expect(GoogleAuthWeb.getTokens()).resolves.toMatchObject({
+      idToken: idToken(),
+    });
+    await expect(GoogleAuthWeb.signInSilently({})).resolves.toMatchObject({
+      type: 'success',
+    });
+    expect(gsi.prompt).not.toHaveBeenCalled();
+  });
+
+  it('drops a stored session whose ID token expired', async () => {
+    await reload({ persistSession: true });
+    await signIn({ exp: NOW / 1000 + 60 });
+    jest.setSystemTime(NOW + 61_000);
+
+    await reload({ persistSession: true });
+
+    await expect(GoogleAuthWeb.getCurrentUser()).resolves.toBeNull();
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+  });
+
+  it('signOut removes the stored session', async () => {
+    await reload({ persistSession: true });
+    await signIn();
+    await GoogleAuthWeb.signOut();
+
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+  });
+
+  it('removes a stored session when the option is turned off', async () => {
+    await reload({ persistSession: true });
+    await signIn();
+
+    await reload();
+
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    await expect(GoogleAuthWeb.getCurrentUser()).resolves.toBeNull();
+  });
+
+  it('ignores a stored session that is not valid JSON', async () => {
+    localStorage.setItem(SESSION_KEY, '{not json');
+
+    await reload({ persistSession: true });
+
+    await expect(GoogleAuthWeb.getCurrentUser()).resolves.toBeNull();
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+  });
+});
