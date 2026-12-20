@@ -37,8 +37,8 @@ export interface DoctorOptions {
   keystorePassword?: string;
   /** An APK or AAB whose signing certificate to check */
   apk?: string;
-  /** Runs keytool: replaced in tests */
-  runKeytool?: (args: string[]) => string;
+  /** Runs keytool with extra environment variables: replaced in tests */
+  runKeytool?: (args: string[], env?: Record<string, string>) => string;
   /** Runs apksigner: replaced in tests */
   runApksigner?: (args: string[]) => string;
   homeDir?: string;
@@ -50,6 +50,7 @@ interface PluginOptions {
   androidBrowserClientId?: string;
   googleServicesFile?: string;
   iosGoogleServicesFile?: string;
+  iosUrlScheme?: string;
 }
 
 interface AppConfig {
@@ -64,10 +65,11 @@ interface SigningKey {
   sha1: string;
 }
 
-const PLUGIN_NAMES = [
-  'react-native-google-auth',
-  'react-native-google-auth/app.plugin.js',
-];
+const PACKAGE_NAME = 'react-native-google-auth';
+const PLUGIN_NAMES = [PACKAGE_NAME, `${PACKAGE_NAME}/app.plugin.js`];
+
+/** keytool reads the password of --keystore from this variable */
+const STOREPASS_ENV = 'GOOGLE_AUTH_DOCTOR_STOREPASS';
 
 const readJson = (filePath: string): any => {
   try {
@@ -107,19 +109,33 @@ const readAppConfig = (projectRoot: string): AppConfig | undefined => {
   return json?.expo ?? undefined;
 };
 
-/** Whether the plugin entry names this library, by package or by path. */
-const isOurPlugin = (name: unknown): boolean =>
-  typeof name === 'string' &&
-  (PLUGIN_NAMES.includes(name) || name.endsWith('/app.plugin.js'));
+/**
+ * Whether the plugin entry names this library: by package, or by the path of
+ * an app.plugin.js whose package.json is this library's.
+ */
+const isOurPlugin = (name: unknown, projectRoot: string): boolean => {
+  if (typeof name !== 'string') {
+    return false;
+  }
+  if (PLUGIN_NAMES.includes(name)) {
+    return true;
+  }
+  if (!name.endsWith('app.plugin.js')) {
+    return false;
+  }
+  const folder = path.dirname(path.resolve(projectRoot, name));
+  return readJson(path.join(folder, 'package.json'))?.name === PACKAGE_NAME;
+};
 
 const readPluginOptions = (
-  config: AppConfig | undefined
+  config: AppConfig | undefined,
+  projectRoot: string
 ): PluginOptions | undefined => {
   for (const plugin of config?.plugins ?? []) {
-    if (isOurPlugin(plugin)) {
+    if (isOurPlugin(plugin, projectRoot)) {
       return {};
     }
-    if (Array.isArray(plugin) && isOurPlugin(plugin[0])) {
+    if (Array.isArray(plugin) && isOurPlugin(plugin[0], projectRoot)) {
       return (plugin[1] as PluginOptions | undefined) ?? {};
     }
   }
@@ -173,11 +189,48 @@ const findIosServicesFile = (
     : undefined;
 };
 
-const defaultKeytool = (args: string[]): string =>
+const defaultKeytool = (args: string[], env?: Record<string, string>) =>
   execFileSync('keytool', args, {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, ...env },
   });
+
+/**
+ * The URL schemes the app registers: the strings under CFBundleURLTypes,
+ * then CFBundleURLSchemes. A string elsewhere in Info.plist doesn't count.
+ */
+export const readUrlSchemes = (plist: string): string[] => {
+  const start = plist.search(/<key>\s*CFBundleURLTypes\s*<\/key>\s*<array>/);
+  if (start < 0) {
+    return [];
+  }
+  // The end of the array, counting the arrays nested in it
+  const tag = /<(\/?)array\b[^>]*?(\/?)>/g;
+  tag.lastIndex = start;
+  let depth = 0;
+  let end = plist.length;
+  for (let match = tag.exec(plist); match; match = tag.exec(plist)) {
+    if (match[2]) {
+      continue;
+    }
+    depth += match[1] ? -1 : 1;
+    if (depth === 0) {
+      end = tag.lastIndex;
+      break;
+    }
+  }
+  const types = plist.slice(start, end);
+  return [
+    ...types.matchAll(
+      /<key>\s*CFBundleURLSchemes\s*<\/key>\s*<array>([\s\S]*?)<\/array>/g
+    ),
+  ].flatMap((schemes) =>
+    [...schemes[1]!.matchAll(/<string>\s*([^<]*?)\s*<\/string>/g)].map(
+      (scheme) => scheme[1]!
+    )
+  );
+};
 
 /**
  * apksigner from the newest build tools of the Android SDK, or the one on the
@@ -294,7 +347,13 @@ const readSigningKeys = (
   const keys: SigningKey[] = [];
   const homeDir = options.homeDir ?? os.homedir();
 
-  const keystores: { file: string; alias: string; password: string }[] = [];
+  const keystores: {
+    file: string;
+    alias: string;
+    password: string;
+    /** Asked for with --keystore: failing to read it is an error */
+    requested: boolean;
+  }[] = [];
   const projectDebug = path.join(
     options.projectRoot,
     'android',
@@ -313,6 +372,7 @@ const readSigningKeys = (
       file: debugKeystore,
       alias: 'androiddebugkey',
       password: 'android',
+      requested: false,
     });
   }
   if (options.keystore) {
@@ -320,6 +380,7 @@ const readSigningKeys = (
       file: path.resolve(options.projectRoot, options.keystore),
       alias: options.keystoreAlias ?? '',
       password: options.keystorePassword ?? '',
+      requested: true,
     });
   }
 
@@ -328,25 +389,45 @@ const readSigningKeys = (
     if (keystore.alias) {
       args.push('-alias', keystore.alias);
     }
-    if (keystore.password) {
+    // The password goes through the environment, not keytool's arguments,
+    // which other processes on the machine can list
+    let env: Record<string, string> | undefined;
+    if (keystore.requested && keystore.password) {
+      args.push('-storepass:env', STOREPASS_ENV);
+      env = { [STOREPASS_ENV]: keystore.password };
+    } else if (keystore.password) {
       args.push('-storepass', keystore.password);
     }
+    // A keystore asked for with --keystore must be read: a debug key that
+    // checks out proves nothing about it
+    const status = keystore.requested ? 'error' : 'warning';
+    let sha1s: string[];
     try {
-      for (const sha1 of parseSha1(runKeytool(args))) {
-        keys.push({
-          source: displayPath(keystore.file, options.projectRoot, homeDir),
-          sha1,
-        });
-      }
+      sha1s = parseSha1(runKeytool(args, env));
     } catch (error) {
       checks.push({
-        status: 'warning',
+        status,
         platform: 'Android',
         message: `Couldn't read the SHA-1 of ${keystore.file}.`,
         hint:
           (error as { code?: string }).code === 'ENOENT'
             ? 'Install a JDK so that keytool is on your PATH.'
-            : 'Check the alias and the password (--alias, --storepass).',
+            : 'Check the alias and the password (--alias, --storepass-env).',
+      });
+      continue;
+    }
+    if (sha1s.length === 0) {
+      checks.push({
+        status,
+        platform: 'Android',
+        message: `keytool printed no SHA-1 for ${keystore.file}.`,
+        hint: 'Check the alias (--alias): without it, keytool lists every key.',
+      });
+    }
+    for (const sha1 of sha1s) {
+      keys.push({
+        source: displayPath(keystore.file, options.projectRoot, homeDir),
+        sha1,
       });
     }
   }
@@ -387,7 +468,7 @@ const readSigningKeys = (
     }
     if (sha1s.length === 0) {
       checks.push({
-        status: 'warning',
+        status: 'error',
         platform: 'Android',
         message: `Couldn't read the signing certificate of ${apk}.`,
         hint: 'Pass a signed APK or AAB. Reading an APK needs apksigner, from the build tools of the Android SDK.',
@@ -443,14 +524,18 @@ const checkAndroid = (
   const stringsXml = readText(
     path.join(projectRoot, 'android/app/src/main/res/values/strings.xml')
   );
+  const stringResource = (name: string) =>
+    stringsXml
+      ?.match(new RegExp(`<string name="${name}"[^>]*>([^<]+)</string>`))?.[1]
+      ?.trim();
+  // The order the library reads them in at runtime
   const webClientId =
     plugin?.webClientId ??
+    stringResource('google_auth_web_client_id') ??
+    stringResource('default_web_client_id') ??
     (servicesFile
       ? readWebClientIdFromServicesJson(servicesFile, packageName)
-      : undefined) ??
-    stringsXml?.match(
-      /<string name="(?:google_auth_web_client_id|default_web_client_id)"[^>]*>([^<]+)<\/string>/
-    )?.[1];
+      : undefined);
   if (webClientId) {
     checks.push({
       status: 'ok',
@@ -467,17 +552,6 @@ const checkAndroid = (
     });
   }
 
-  const keys = readSigningKeys(checks, options);
-  if (keys.length === 0) {
-    checks.push({
-      status: 'warning',
-      platform: 'Android',
-      message: 'No signing key found to check.',
-      hint: 'Pass --keystore or --apk to check a release key.',
-    });
-    return;
-  }
-
   const registered = servicesJson
     ? readAndroidClients(servicesJson, packageName)
     : undefined;
@@ -488,6 +562,19 @@ const checkAndroid = (
       message: `google-services.json has no app with the package name ${packageName}.`,
       hint: 'Add an Android app with this package name in the Firebase console, then download google-services.json again.',
     });
+  }
+
+  const keys = readSigningKeys(checks, options);
+  if (keys.length === 0) {
+    if (!options.keystore && !options.apk) {
+      checks.push({
+        status: 'warning',
+        platform: 'Android',
+        message: 'No signing key found to check.',
+        hint: 'Pass --keystore or --apk to check a release key.',
+      });
+    }
+    return;
   }
 
   for (const key of keys) {
@@ -505,7 +592,9 @@ const checkAndroid = (
       checks.push({
         status: 'ok',
         platform: 'Android',
-        message: `SHA-1 of ${key.source} is registered: ${sha1}.`,
+        // Compared with the package name of the project: an APK built under
+        // another application ID needs its own Android client
+        message: `SHA-1 of ${key.source} is registered for ${packageName}: ${sha1}.`,
       });
     } else {
       // A warning: the Android client may exist in Google Cloud only
@@ -543,10 +632,11 @@ const checkIos = (
   ]);
   const services = servicesFile ? readIosServicesFile(servicesFile) : {};
 
+  const infoPlistClientId = infoPlist
+    ? readPlistString(infoPlist, 'GIDClientID')
+    : undefined;
   const iosClientId =
-    plugin?.iosClientId ??
-    (infoPlist ? readPlistString(infoPlist, 'GIDClientID') : undefined) ??
-    services.clientId;
+    plugin?.iosClientId ?? infoPlistClientId ?? services.clientId;
   if (!iosClientId) {
     if (infoPlist || config?.ios || plugin) {
       checks.push({
@@ -578,11 +668,15 @@ const checkIos = (
     });
   }
 
+  // As the config plugin resolves it. REVERSED_CLIENT_ID belongs to the
+  // client ID of the same file only.
+  const clientIdFromServices = !plugin?.iosClientId && !infoPlistClientId;
   const scheme =
-    (!plugin?.iosClientId && services.reversedClientId) ||
+    plugin?.iosUrlScheme ||
+    (clientIdFromServices && services.reversedClientId) ||
     getUrlSchemeFromClientId(iosClientId);
   if (infoPlist) {
-    if (infoPlist.includes(`<string>${scheme}</string>`)) {
+    if (readUrlSchemes(infoPlist).includes(scheme)) {
       checks.push({
         status: 'ok',
         platform: 'iOS',
@@ -644,7 +738,7 @@ const checkClientIdPair = (checks: Check[], checksSoFar: Check[]) => {
 /** Runs every check and returns them in report order. */
 export const runDoctor = (options: DoctorOptions): Check[] => {
   const config = readAppConfig(options.projectRoot);
-  const plugin = readPluginOptions(config);
+  const plugin = readPluginOptions(config, options.projectRoot);
   const checks: Check[] = [];
 
   checkAndroid(checks, options, config, plugin);

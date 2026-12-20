@@ -27,13 +27,17 @@ When `google-services.json` doesn't list your Android clients, the doctor prints
 To check a release build too, pass its keystore or a signed APK:
 
 ```sh
-npx react-native-google-auth doctor --keystore android/app/release.keystore --alias upload --storepass "$STORE_PASSWORD"
+npx react-native-google-auth doctor --keystore android/app/release.keystore --alias upload --storepass-env STORE_PASSWORD
 npx react-native-google-auth doctor --apk android/app/build/outputs/apk/release/app-release.apk
 ```
 
-Reading an APK needs `apksigner`, from the build tools of the Android SDK.
+`--storepass-env` names the environment variable that holds the keystore password. The password then stays out of the process list. Reading an APK needs `apksigner`, from the build tools of the Android SDK.
 
-The doctor exits with code 1 when it finds an error, so you can run it in CI. A SHA-1 missing from `google-services.json` is only a warning, because the Android client can exist in the Google Cloud console alone. Pass `--json` to read the results from a script.
+The doctor compares the SHA-1 of an APK with the package name of the project. If a release build uses another application ID, pass it with `--package`.
+
+The doctor exits with code 1 when it finds an error, so you can run it in CI. A keystore or an APK it can't read is an error. A SHA-1 missing from `google-services.json` is only a warning, because the Android client can exist in the Google Cloud console alone. Pass `--json` to read the results from a script.
+
+In an Expo app, the doctor reads `app.config.js` or `app.config.ts` through Expo, which runs that file as `npx expo prebuild` does. Run the doctor only on a project whose code you trust.
 
 ## Sign-in
 

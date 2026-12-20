@@ -12,7 +12,10 @@ Options:
   --package <id>       Android package name, when the project doesn't say
   --keystore <file>    Also check the SHA-1 of this keystore
   --alias <name>       Key alias in --keystore
-  --storepass <pass>   Password of --keystore
+  --storepass-env <variable>
+                       Environment variable holding the password of --keystore
+  --storepass <pass>   Password of --keystore, which other users of the
+                       machine can see in the process list
   --apk <file>         Also check the certificate of a signed APK or AAB
   --json               Print the checks as JSON
   --help               Show this help
@@ -33,15 +36,28 @@ const FLAGS: Record<string, keyof DoctorOptions> = {
   '--apk': 'apk',
 };
 
-export const main = (argv: string[], cwd: string): number => {
+const OPTIONS = [...Object.keys(FLAGS), '--storepass-env', '--json', '--help'];
+
+/** An Android application ID: two or more segments, each a Java name. */
+const PACKAGE_NAME = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
+
+const fail = (message: string) => {
+  process.stderr.write(`${message}\n\n${USAGE}`);
+  return 1;
+};
+
+export const main = (
+  argv: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv = process.env
+): number => {
   const [command, ...rest] = argv;
   if (command === '--help' || command === '-h' || command === undefined) {
     process.stdout.write(USAGE);
     return command === undefined ? 1 : 0;
   }
   if (command !== 'doctor') {
-    process.stderr.write(`Unknown command: ${command}\n\n${USAGE}`);
-    return 1;
+    return fail(`Unknown command: ${command}`);
   }
 
   const options: DoctorOptions = { projectRoot: cwd };
@@ -53,11 +69,28 @@ export const main = (argv: string[], cwd: string): number => {
     } else if (arg === '--help' || arg === '-h') {
       process.stdout.write(USAGE);
       return 0;
-    } else if (FLAGS[arg] && rest[i + 1] !== undefined) {
-      (options as any)[FLAGS[arg]] = rest[++i];
+    } else if (FLAGS[arg] || arg === '--storepass-env') {
+      const value = rest[i + 1];
+      // `--package --json` is a missing value, not a package named --json.
+      // Other values may start with a dash, as a password can.
+      if (value === undefined || OPTIONS.includes(value)) {
+        return fail(`${arg} needs a value.`);
+      }
+      i++;
+      if (arg === '--storepass-env') {
+        const password = env[value];
+        if (password === undefined) {
+          return fail(`The environment variable ${value} isn't set.`);
+        }
+        options.keystorePassword = password;
+      } else {
+        if (arg === '--package' && !PACKAGE_NAME.test(value)) {
+          return fail(`${value} isn't an Android package name.`);
+        }
+        (options as any)[FLAGS[arg]!] = value;
+      }
     } else {
-      process.stderr.write(`Unknown or incomplete option: ${arg}\n\n${USAGE}`);
-      return 1;
+      return fail(`Unknown option: ${arg}`);
     }
   }
 
