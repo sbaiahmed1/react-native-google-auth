@@ -171,7 +171,7 @@ describe('runDoctor on Android', () => {
     expect(runApksigner).not.toHaveBeenCalled();
   });
 
-  it('warns when no tool can read the APK', () => {
+  it('reports an APK no tool can read as an error', () => {
     const checks = run({
       apk: 'app.apk',
       runApksigner: () => '',
@@ -184,8 +184,84 @@ describe('runDoctor on Android', () => {
     });
 
     expect(find(checks, "Couldn't read the signing certificate")).toMatchObject(
-      { status: 'warning' }
+      { status: 'error' }
     );
+  });
+
+  it('reports a keystore it was asked for and could not read as an error', () => {
+    const checks = run({
+      keystore: 'release.keystore',
+      runKeytool: (args) => {
+        if (args.some((arg) => arg.endsWith('release.keystore'))) {
+          throw new Error(
+            'Keystore was tampered with, or password was incorrect'
+          );
+        }
+        return keytoolOutput(DEBUG_SHA1);
+      },
+    });
+
+    expect(find(checks, "Couldn't read the SHA-1")).toMatchObject({
+      status: 'error',
+    });
+  });
+
+  it('reports a keystore that printed no SHA-1 as an error', () => {
+    const checks = run({
+      keystore: 'release.keystore',
+      runKeytool: (args) =>
+        args.some((arg) => arg.endsWith('release.keystore'))
+          ? 'Keystore type: PKCS12\n'
+          : keytoolOutput(DEBUG_SHA1),
+    });
+
+    expect(find(checks, 'printed no SHA-1')).toMatchObject({
+      status: 'error',
+    });
+  });
+
+  it('gives keytool the password through the environment', () => {
+    const runKeytool = jest.fn((_args: string[], _env?: object) =>
+      keytoolOutput(RELEASE_SHA1)
+    );
+    run({
+      keystore: 'release.keystore',
+      keystorePassword: 's3cret',
+      runKeytool,
+    });
+
+    const [args, env] = runKeytool.mock.calls.find(([callArgs]) =>
+      callArgs.some((arg) => arg.endsWith('release.keystore'))
+    )!;
+    expect(args).not.toContain('s3cret');
+    expect(args).toContain('-storepass:env');
+    expect(Object.values(env!)).toEqual(['s3cret']);
+  });
+
+  it('checks the package even when no signing key can be read', () => {
+    write('google-services.json', servicesJson([], 'com.other.app'));
+    const checks = run({
+      packageName: 'com.example.app',
+      runKeytool: () => {
+        throw new Error('no keytool');
+      },
+    });
+
+    expect(find(checks, 'has no app with the package name')).toMatchObject({
+      status: 'error',
+    });
+  });
+
+  it('prefers the web client ID of strings.xml, as the library does', () => {
+    write('google-services.json', servicesJson([]));
+    write(
+      'android/app/src/main/res/values/strings.xml',
+      '<resources><string name="google_auth_web_client_id">222-override.apps.googleusercontent.com</string></resources>'
+    );
+
+    expect(
+      find(run({ packageName: 'com.example.app' }), 'Web client ID')?.message
+    ).toContain('222-override');
   });
 
   it('prints the SHA-1 to register when no file lists the clients', () => {
@@ -309,6 +385,66 @@ describe('runDoctor with the Expo config plugin', () => {
     expect(find(run(), "doesn't end with")).toMatchObject({ status: 'error' });
   });
 
+  it('uses the iosUrlScheme of the plugin', () => {
+    appJson({ iosClientId: IOS, iosUrlScheme: 'com.example.custom' });
+    write('ios/App/Info.plist', infoPlist(['com.example.custom']));
+
+    expect(
+      find(run(), 'registers the URL scheme com.example.custom')
+    ).toMatchObject({ status: 'ok' });
+  });
+
+  it('derives the scheme from GIDClientID, not from another file', () => {
+    write(
+      'ios/App/Info.plist',
+      infoPlist(['com.googleusercontent.apps.333-a']).replace(
+        '<dict>',
+        '<dict><key>GIDClientID</key><string>333-a.apps.googleusercontent.com</string>'
+      )
+    );
+    write(
+      'ios/App/GoogleService-Info.plist',
+      `<plist><dict><key>CLIENT_ID</key><string>${IOS}</string><key>REVERSED_CLIENT_ID</key><string>com.googleusercontent.apps.111-ios</string></dict></plist>`
+    );
+
+    expect(
+      find(run(), 'registers the URL scheme com.googleusercontent.apps.333-a')
+    ).toMatchObject({ status: 'ok' });
+  });
+
+  it('only counts a scheme under CFBundleURLTypes', () => {
+    write(
+      'ios/App/Info.plist',
+      `<plist><dict><key>GIDClientID</key><string>${IOS}</string><key>LSApplicationQueriesSchemes</key><array><string>com.googleusercontent.apps.111-ios</string></array></dict></plist>`
+    );
+
+    expect(find(run(), "doesn't register the URL scheme")).toMatchObject({
+      status: 'error',
+    });
+  });
+
+  it('ignores the app.plugin.js of another package', () => {
+    write('plugins/other/app.plugin.js', 'module.exports = (c) => c;');
+    write('plugins/other/package.json', { name: 'other-plugin' });
+    write('app.json', {
+      expo: {
+        ios: { bundleIdentifier: 'com.example.app' },
+        plugins: [['./plugins/other/app.plugin.js', { iosClientId: IOS }]],
+      },
+    });
+    write(
+      'ios/App/Info.plist',
+      infoPlist([]).replace(
+        '<dict>',
+        `<dict><key>GIDClientID</key><string>${IOS}</string>`
+      )
+    );
+
+    expect(find(run(), "doesn't register the URL scheme")).toMatchObject({
+      status: 'error',
+    });
+  });
+
   it('reports a GoogleService-Info.plist of another app', () => {
     appJson({});
     write(
@@ -357,6 +493,15 @@ describe('the doctor command', () => {
     expect(main(['check'], root)).toBe(1);
     expect(main(['doctor', '--nope'], root)).toBe(1);
     expect(main(['doctor', '--apk'], root)).toBe(1);
+    expect(main(['doctor', '--package', '--json'], root)).toBe(1);
+    expect(main(['doctor', '--package', 'not a package'], root)).toBe(1);
+    expect(
+      main(
+        ['doctor', '--keystore', 'k', '--storepass-env', 'MISSING'],
+        root,
+        {}
+      )
+    ).toBe(1);
   });
 
   it('prints the help', () => {
