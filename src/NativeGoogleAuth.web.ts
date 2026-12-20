@@ -15,7 +15,11 @@ import { initialize, requireAccounts, setIdConfig } from './web/initialize';
 import { loadGsi } from './web/loadGsi';
 import { runPrompt, type PromptResult } from './web/prompt';
 import { state } from './web/state';
-import { hasRememberedSignIn } from './web/storage';
+import {
+  forgetSignIn,
+  getRememberedUserId,
+  hasRememberedSignIn,
+} from './web/storage';
 import type { WebConfigureParams } from './web/types';
 
 /**
@@ -122,6 +126,33 @@ const silentPrompt = (nonce?: string): Promise<PromptResult> => {
   return runPrompt({ autoSelect: true, nonce });
 };
 
+const notSignedIn = () =>
+  createErrorResponse(
+    GoogleAuthErrorCodes.NOT_SIGNED_IN,
+    'No user is signed in'
+  );
+
+/** The tokens of the current session, or NOT_SIGNED_IN. */
+const currentTokens = () => {
+  const credential = state.lastCredential;
+  if (!credential) {
+    throw notSignedIn();
+  }
+  return {
+    idToken: credential.idToken,
+    accessToken: null,
+    // The ID token's expiry, as on Android: the web has no access token at
+    // sign-in
+    expiresAt: credential.expiresAt,
+  };
+};
+
+/** Forgets the session in memory and in this browser. */
+const clearSession = () => {
+  state.lastCredential = null;
+  forgetSignIn();
+};
+
 const GoogleAuthWeb: Spec = {
   configure,
 
@@ -145,20 +176,68 @@ const GoogleAuthWeb: Spec = {
       'presentSignIn',
       "presentSignIn() is not available on the web: Google's sign-in dialog opens only from a click on Google's own button. Use signIn() to show One Tap"
     ),
-  hasPreviousSignIn: () => notImplemented('hasPreviousSignIn'),
+  // Google Identity Services has no session query: what this browser
+  // remembers is the answer
+  hasPreviousSignIn: async () =>
+    state.lastCredential !== null || hasRememberedSignIn(),
 
-  signOut: () => notImplemented('signOut'),
+  signOut: async () => {
+    // Cancels a One Tap prompt that is open, and stops automatic sign-in,
+    // which would otherwise sign the user in again on the next prompt
+    state.accounts?.id.cancel();
+    state.accounts?.id.disableAutoSelect();
+    clearSession();
+  },
 
-  getTokens: () => notImplemented('getTokens'),
-  refreshTokens: () => notImplemented('refreshTokens'),
+  getTokens: async () => currentTokens(),
+  // The browser gets no refresh token: a new ID token comes from One Tap with
+  // automatic sign-in, which may show UI. It never opens a popup.
+  refreshTokens: async () => {
+    const result = await runPrompt({ autoSelect: true });
+    if (result.type !== 'success') {
+      throw createErrorResponse(
+        GoogleAuthErrorCodes.TOKEN_REFRESH_FAILED,
+        'Google did not return a new ID token without the user: sign in again'
+      );
+    }
+    return currentTokens();
+  },
   // No token is held, which both native modules also report as expired
-  isTokenExpired: async () => true,
+  isTokenExpired: async () =>
+    !state.lastCredential || Date.now() >= state.lastCredential.expiresAt,
 
   requestAuthorization: () => notImplemented('requestAuthorization'),
-  revokeAccess: () => notImplemented('revokeAccess'),
-  clearCachedAccessToken: () => notImplemented('clearCachedAccessToken'),
+  revokeAccess: async () => {
+    const accounts = requireAccounts();
+    // Google Identity Services revokes by user: the signed-in one, or the one
+    // this browser remembers from before a reload
+    const userId = state.lastCredential?.user.id ?? getRememberedUserId();
+    if (!userId) {
+      throw notSignedIn();
+    }
+    await new Promise<void>((resolve, reject) => {
+      accounts.id.revoke(userId, (response) => {
+        if (response.successful) {
+          resolve();
+        } else {
+          reject(
+            createErrorResponse(
+              GoogleAuthErrorCodes.REVOKE_ACCESS_ERROR,
+              response.error || 'Google could not revoke access'
+            )
+          );
+        }
+      });
+    });
+    accounts.id.disableAutoSelect();
+    clearSession();
+  },
+  // The web keeps no access token cache yet: nothing to clear, as on iOS
+  clearCachedAccessToken: async () => {},
 
-  getCurrentUser: () => notImplemented('getCurrentUser'),
+  // Read from the ID token of this page's sign-in. After a reload, null until
+  // the user signs in again: Google Identity Services can't be asked.
+  getCurrentUser: async () => state.lastCredential?.user ?? null,
 
   // Whether Google Identity Services has loaded. Like Android, resolves false
   // rather than rejecting.

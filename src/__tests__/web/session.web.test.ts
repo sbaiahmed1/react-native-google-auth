@@ -1,0 +1,198 @@
+import { GoogleAuthErrorCodes } from '../../errors';
+import type GoogleAuthWebType from '../../NativeGoogleAuth.web';
+
+const CLIENT_ID = 'web-client.apps.googleusercontent.com';
+const STORAGE_KEY = 'react-native-google-auth:user';
+const NOW = 1900000000 * 1000;
+
+let GoogleAuthWeb: typeof GoogleAuthWebType;
+let gsi: ReturnType<typeof installGsi>;
+
+const base64Url = (value: object) =>
+  Buffer.from(JSON.stringify(value)).toString('base64url');
+
+const idToken = (claims: object = {}) =>
+  [
+    base64Url({ alg: 'RS256' }),
+    base64Url({
+      sub: '1001',
+      email: 'ada@example.com',
+      exp: 2000000000,
+      ...claims,
+    }),
+    'signature',
+  ].join('.');
+
+function installGsi() {
+  const api = {
+    initialize: jest.fn(),
+    prompt: jest.fn(),
+    cancel: jest.fn(),
+    disableAutoSelect: jest.fn(),
+    revoke: jest.fn(),
+    callback: () => api.initialize.mock.lastCall[0].callback,
+    listener: () => api.prompt.mock.lastCall[0],
+  };
+  Object.assign(window, { google: { accounts: { id: api } } });
+  return api;
+}
+
+const signIn = async (claims?: object) => {
+  const signedIn = GoogleAuthWeb.signIn({});
+  gsi.callback()({ credential: idToken(claims) });
+  return signedIn;
+};
+
+beforeEach(async () => {
+  jest.useFakeTimers({ now: NOW });
+  localStorage.clear();
+  gsi = installGsi();
+  jest.isolateModules(() => {
+    GoogleAuthWeb = require('../../NativeGoogleAuth.web').default;
+  });
+  await GoogleAuthWeb.configure({ webClientId: CLIENT_ID });
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+  delete (window as { google?: unknown }).google;
+});
+
+describe('session on the web', () => {
+  it('has no user or tokens before a sign-in', async () => {
+    await expect(GoogleAuthWeb.getCurrentUser()).resolves.toBeNull();
+    await expect(GoogleAuthWeb.hasPreviousSignIn()).resolves.toBe(false);
+    await expect(GoogleAuthWeb.isTokenExpired()).resolves.toBe(true);
+    await expect(GoogleAuthWeb.getTokens()).rejects.toMatchObject({
+      code: GoogleAuthErrorCodes.NOT_SIGNED_IN,
+    });
+  });
+
+  it('returns the user and the ID token after a sign-in', async () => {
+    await signIn();
+
+    await expect(GoogleAuthWeb.getCurrentUser()).resolves.toMatchObject({
+      id: '1001',
+      email: 'ada@example.com',
+    });
+    await expect(GoogleAuthWeb.hasPreviousSignIn()).resolves.toBe(true);
+    await expect(GoogleAuthWeb.getTokens()).resolves.toEqual({
+      idToken: idToken(),
+      accessToken: null,
+      expiresAt: 2000000000 * 1000,
+    });
+    await expect(GoogleAuthWeb.isTokenExpired()).resolves.toBe(false);
+  });
+
+  it('reports the ID token as expired after its exp claim', async () => {
+    await signIn({ exp: NOW / 1000 - 1 });
+
+    await expect(GoogleAuthWeb.isTokenExpired()).resolves.toBe(true);
+  });
+
+  it('remembers a sign-in from before a reload, without a user', async () => {
+    localStorage.setItem(STORAGE_KEY, '1001');
+
+    await expect(GoogleAuthWeb.hasPreviousSignIn()).resolves.toBe(true);
+    await expect(GoogleAuthWeb.getCurrentUser()).resolves.toBeNull();
+  });
+
+  it('signOut forgets the session and stops automatic sign-in', async () => {
+    await signIn();
+    await GoogleAuthWeb.signOut();
+
+    expect(gsi.cancel).toHaveBeenCalled();
+    expect(gsi.disableAutoSelect).toHaveBeenCalled();
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    await expect(GoogleAuthWeb.getCurrentUser()).resolves.toBeNull();
+    await expect(GoogleAuthWeb.hasPreviousSignIn()).resolves.toBe(false);
+  });
+
+  it('signOut resolves before configure()', async () => {
+    let fresh: typeof GoogleAuthWebType;
+    jest.isolateModules(() => {
+      fresh = require('../../NativeGoogleAuth.web').default;
+    });
+
+    await expect(fresh!.signOut()).resolves.toBeUndefined();
+  });
+
+  it('clearCachedAccessToken resolves', async () => {
+    await expect(
+      GoogleAuthWeb.clearCachedAccessToken('token')
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe('refreshTokens on the web', () => {
+  it('gets a new ID token from One Tap', async () => {
+    await signIn();
+    const refreshed = GoogleAuthWeb.refreshTokens();
+    gsi.callback()({ credential: idToken({ exp: 2100000000 }) });
+
+    await expect(refreshed).resolves.toMatchObject({
+      accessToken: null,
+      expiresAt: 2100000000 * 1000,
+    });
+    expect(gsi.initialize).toHaveBeenLastCalledWith(
+      expect.objectContaining({ auto_select: true })
+    );
+  });
+
+  it('rejects TOKEN_REFRESH_FAILED when One Tap returns nothing', async () => {
+    await signIn();
+    const refreshed = GoogleAuthWeb.refreshTokens();
+    gsi.listener()({
+      isSkippedMoment: () => true,
+      getSkippedReason: () => 'auto_cancel',
+      isDismissedMoment: () => false,
+      getDismissedReason: () => undefined,
+    });
+
+    await expect(refreshed).rejects.toMatchObject({
+      code: GoogleAuthErrorCodes.TOKEN_REFRESH_FAILED,
+    });
+  });
+});
+
+describe('revokeAccess on the web', () => {
+  it('revokes the signed-in user and forgets the session', async () => {
+    await signIn();
+    gsi.revoke.mockImplementation((_hint, done) => done({ successful: true }));
+
+    await GoogleAuthWeb.revokeAccess();
+
+    expect(gsi.revoke).toHaveBeenCalledWith('1001', expect.any(Function));
+    expect(gsi.disableAutoSelect).toHaveBeenCalled();
+    await expect(GoogleAuthWeb.hasPreviousSignIn()).resolves.toBe(false);
+  });
+
+  it('revokes the user remembered from before a reload', async () => {
+    localStorage.setItem(STORAGE_KEY, '1001');
+    gsi.revoke.mockImplementation((_hint, done) => done({ successful: true }));
+
+    await GoogleAuthWeb.revokeAccess();
+
+    expect(gsi.revoke).toHaveBeenCalledWith('1001', expect.any(Function));
+  });
+
+  it('rejects NOT_SIGNED_IN with nobody to revoke', async () => {
+    await expect(GoogleAuthWeb.revokeAccess()).rejects.toMatchObject({
+      code: GoogleAuthErrorCodes.NOT_SIGNED_IN,
+    });
+    expect(gsi.revoke).not.toHaveBeenCalled();
+  });
+
+  it('rejects REVOKE_ACCESS_ERROR and keeps the session when Google fails', async () => {
+    await signIn();
+    gsi.revoke.mockImplementation((_hint, done) =>
+      done({ successful: false, error: 'invalid_request' })
+    );
+
+    await expect(GoogleAuthWeb.revokeAccess()).rejects.toMatchObject({
+      code: GoogleAuthErrorCodes.REVOKE_ACCESS_ERROR,
+      message: 'invalid_request',
+    });
+    await expect(GoogleAuthWeb.hasPreviousSignIn()).resolves.toBe(true);
+  });
+});
