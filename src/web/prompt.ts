@@ -87,7 +87,10 @@ export const runPrompt = ({
     state.pending = pending;
 
     accounts.id.prompt((notification) => {
-      if (notification.isSkippedMoment()) {
+      if (notification.isNotDisplayed?.()) {
+        // Google didn't show One Tap, for example opt_out_or_no_session
+        settle(() => resolve(NO_CREDENTIAL));
+      } else if (notification.isSkippedMoment()) {
         const reason = notification.getSkippedReason();
         settle(() =>
           resolve(

@@ -11,7 +11,7 @@ import { createErrorResponse, GoogleAuthErrorCodes } from './errors';
 import { handleCredential } from './web/credentials';
 import { notImplemented } from './web/errors';
 import { getGoogleAccounts, type IdConfiguration } from './web/gsi';
-import { initialize, setIdConfig } from './web/initialize';
+import { initialize, requireAccounts, setIdConfig } from './web/initialize';
 import { loadGsi } from './web/loadGsi';
 import { runPrompt, type PromptResult } from './web/prompt';
 import { state } from './web/state';
@@ -97,31 +97,53 @@ state.onCredential = handleCredential;
 
 const NO_CREDENTIAL = { type: 'noSavedCredentialFound', data: null } as const;
 
+/**
+ * Shows One Tap only when someone signed in on this browser before. The
+ * configuration and in-progress checks come first, so an unconfigured or busy
+ * module reports that rather than "no saved credential".
+ */
+const silentPrompt = (nonce?: string): Promise<PromptResult> => {
+  try {
+    requireAccounts();
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  if (state.pending) {
+    return Promise.reject(
+      createErrorResponse(
+        GoogleAuthErrorCodes.IN_PROGRESS,
+        'A sign-in is already in progress'
+      )
+    );
+  }
+  if (!hasRememberedSignIn()) {
+    return Promise.resolve(NO_CREDENTIAL);
+  }
+  return runPrompt({ autoSelect: true, nonce });
+};
+
 const GoogleAuthWeb: Spec = {
   configure,
 
   signIn: (options): Promise<PromptResult> => {
-    if (state.config?.credentialManagerMode === 'interactive') {
+    const mode = state.config?.credentialManagerMode;
+    if (mode === 'interactive') {
       return notImplemented(
         'signIn',
-        "credentialManagerMode: 'interactive' is not available on the web: no API opens Google's account picker. Render <GoogleAuthButton> instead"
+        "credentialManagerMode: 'interactive' is not available on the web: Google's account picker opens only from a click on Google's own button"
       );
     }
-    return runPrompt({ autoSelect: true, nonce: options.nonce });
+    return mode === 'silent'
+      ? silentPrompt(options.nonce)
+      : runPrompt({ autoSelect: true, nonce: options.nonce });
   },
-  signInSilently: async (options): Promise<PromptResult> => {
-    // Nobody signed in on this browser: don't show One Tap
-    if (!hasRememberedSignIn()) {
-      return NO_CREDENTIAL;
-    }
-    return runPrompt({ autoSelect: true, nonce: options.nonce });
-  },
+  signInSilently: (options) => silentPrompt(options.nonce),
   createAccount: (options) =>
     runPrompt({ autoSelect: false, context: 'signup', nonce: options.nonce }),
   presentSignIn: () =>
     notImplemented(
       'presentSignIn',
-      "presentSignIn() is not available on the web: no API opens Google's sign-in dialog. Render <GoogleAuthButton> instead"
+      "presentSignIn() is not available on the web: Google's sign-in dialog opens only from a click on Google's own button. Use signIn() to show One Tap"
     ),
   hasPreviousSignIn: () => notImplemented('hasPreviousSignIn'),
 

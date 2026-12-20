@@ -29,8 +29,10 @@ const idToken = (claims: object = {}) =>
   ].join('.');
 
 const moment = (
-  fields: Partial<{ skipped: string; dismissed: string }>
+  fields: Partial<{ notDisplayed: string; skipped: string; dismissed: string }>
 ): PromptMomentNotification => ({
+  isNotDisplayed: () => fields.notDisplayed !== undefined,
+  getNotDisplayedReason: () => fields.notDisplayed,
   isSkippedMoment: () => fields.skipped !== undefined,
   getSkippedReason: () => fields.skipped,
   isDismissedMoment: () => fields.dismissed !== undefined,
@@ -120,6 +122,11 @@ describe('signIn on the web', () => {
   });
 
   it.each([
+    [
+      'not displayed',
+      { notDisplayed: 'opt_out_or_no_session' },
+      'noSavedCredentialFound',
+    ],
     ['skipped by Google', { skipped: 'auto_cancel' }, 'noSavedCredentialFound'],
     ['closed by the user', { skipped: 'user_cancel' }, 'cancelled'],
     ['clicked outside', { skipped: 'tap_outside' }, 'cancelled'],
@@ -159,6 +166,21 @@ describe('signIn on the web', () => {
     gsi.callback()({ credential: idToken() });
 
     expect(listener).toHaveBeenCalledWith(ada);
+  });
+
+  it('keeps notifying listeners after one throws', async () => {
+    await configure();
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const second = jest.fn();
+    webState.listeners.add(() => {
+      throw new Error('boom');
+    });
+    webState.listeners.add(second);
+
+    expect(() => gsi.callback()({ credential: idToken() })).not.toThrow();
+    expect(second).toHaveBeenCalledWith(ada);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
   });
 
   it('rejects a second sign-in while one is pending', async () => {
@@ -220,6 +242,31 @@ describe('signIn on the web', () => {
 });
 
 describe('signInSilently on the web', () => {
+  it('rejects before configure(), even with nobody signed in', async () => {
+    await expect(GoogleAuthWeb.signInSilently({})).rejects.toMatchObject({
+      code: GoogleAuthErrorCodes.NOT_CONFIGURED,
+    });
+  });
+
+  it('rejects while a sign-in is pending, even with nobody signed in', async () => {
+    await configure();
+    GoogleAuthWeb.createAccount({});
+
+    await expect(GoogleAuthWeb.signInSilently({})).rejects.toMatchObject({
+      code: GoogleAuthErrorCodes.IN_PROGRESS,
+    });
+  });
+
+  it("is what signIn() does with credentialManagerMode: 'silent'", async () => {
+    await configure({ credentialManagerMode: 'silent' });
+
+    await expect(GoogleAuthWeb.signIn({})).resolves.toEqual({
+      type: 'noSavedCredentialFound',
+      data: null,
+    });
+    expect(gsi.prompt).not.toHaveBeenCalled();
+  });
+
   it('resolves noSavedCredentialFound without UI when nobody signed in', async () => {
     await configure();
 
@@ -255,12 +302,12 @@ describe('createAccount and presentSignIn on the web', () => {
     await expect(signedIn).resolves.toEqual(ada);
   });
 
-  it('presentSignIn points to the button', async () => {
+  it('presentSignIn points to One Tap', async () => {
     await configure();
 
     await expect(GoogleAuthWeb.presentSignIn({})).rejects.toMatchObject({
       code: GoogleAuthErrorCodes.NOT_IMPLEMENTED,
-      message: expect.stringContaining('<GoogleAuthButton>'),
+      message: expect.stringContaining('signIn()'),
     });
   });
 });
