@@ -277,6 +277,10 @@ export const GoogleAuth = {
    *
    * On iOS the user must be signed in first (rejects with `NOT_SIGNED_IN`
    * otherwise). On Android it also works without a prior sign-in.
+   *
+   * On the web, Google's popup always opens, so call this from a click
+   * handler, with no `await` before it: browsers block a popup that isn't
+   * opened by a user gesture. `forceConsent` has no effect there.
    */
   requestAuthorization: (
     params: RequestAuthorizationParams

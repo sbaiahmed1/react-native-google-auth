@@ -5,6 +5,14 @@ import {
 } from '../errors';
 
 describe('mapNativeErrorCode', () => {
+  it.each([
+    ['popup_closed', GoogleAuthErrorCodes.SIGN_IN_CANCELLED],
+    ['access_denied', GoogleAuthErrorCodes.SIGN_IN_CANCELLED],
+    ['popup_failed_to_open', GoogleAuthErrorCodes.AUTHORIZATION_ERROR],
+  ])('maps the Google Identity Services error %s', (error, code) => {
+    expect(mapNativeErrorCode(error)).toBe(code);
+  });
+
   it('maps the Android developer console error', () => {
     expect(mapNativeErrorCode('DEVELOPER_ERROR')).toBe(
       GoogleAuthErrorCodes.DEVELOPER_ERROR
