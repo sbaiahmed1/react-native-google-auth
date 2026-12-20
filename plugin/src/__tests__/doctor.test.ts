@@ -562,6 +562,20 @@ describe('the doctor command', () => {
     );
   });
 
+  it('keeps --json output valid when the app config prints', () => {
+    write(
+      'node_modules/expo/config.js',
+      "exports.getConfig = () => { process.stdout.write('loading app.config.js\\n'); return { exp: {} }; };"
+    );
+
+    main(['doctor', '--json', '--package', 'com.example.app'], root);
+
+    expect(() => JSON.parse(output)).not.toThrow();
+    expect(process.stderr.write).toHaveBeenCalledWith(
+      expect.stringContaining('loading app.config.js')
+    );
+  });
+
   it('rejects an unknown command or option', () => {
     expect(main(['check'], root)).toBe(1);
     expect(main(['doctor', '--nope'], root)).toBe(1);
