@@ -146,6 +146,18 @@ describe('signIn on the web', () => {
     );
   });
 
+  it('removes the login hint from the page once the prompt ends', async () => {
+    await configure();
+    const signedIn = GoogleAuthWeb.signIn({ loginHint: 'ada@example.com' });
+    gsi.callback()({ credential: idToken() });
+    await signedIn;
+    expect(gsi.initialize.mock.lastCall[0]).toHaveProperty('login_hint');
+
+    jest.advanceTimersByTime(0);
+
+    expect(gsi.initialize.mock.lastCall[0]).not.toHaveProperty('login_hint');
+  });
+
   it('drops the login hint from the next prompt', async () => {
     await configure();
     GoogleAuthWeb.signIn({ loginHint: 'ada@example.com' });
