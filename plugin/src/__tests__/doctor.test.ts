@@ -252,6 +252,46 @@ describe('runDoctor on Android', () => {
     });
   });
 
+  it('skips a blank web client ID resource, as the library does', () => {
+    write('google-services.json', servicesJson([]));
+    write(
+      'android/app/src/main/res/values/strings.xml',
+      '<resources><string name="google_auth_web_client_id">   </string></resources>'
+    );
+
+    expect(
+      find(run({ packageName: 'com.example.app' }), 'Web client ID')?.message
+    ).toContain(WEB);
+  });
+
+  it('resolves a web client ID that points to another string', () => {
+    write(
+      'android/app/src/main/res/values/strings.xml',
+      '<resources><string name="google_auth_web_client_id">@string/server_client_id</string></resources>'
+    );
+    write(
+      'android/app/src/main/res/values/ids.xml',
+      `<resources><string name="server_client_id">${WEB}</string></resources>`
+    );
+
+    const checks = run({ packageName: 'com.example.app' });
+    expect(find(checks, 'Web client ID')?.message).toContain(WEB);
+    expect(find(checks, "doesn't end with")).toBeUndefined();
+  });
+
+  it('warns about a web client ID it cannot resolve', () => {
+    write(
+      'android/app/src/main/res/values/strings.xml',
+      '<resources><string name="google_auth_web_client_id">@string/missing</string></resources>'
+    );
+
+    const checks = run({ packageName: 'com.example.app' });
+    expect(find(checks, 'points to @string/missing')).toMatchObject({
+      status: 'warning',
+    });
+    expect(checks.some((check) => check.status === 'error')).toBe(false);
+  });
+
   it('prefers the web client ID of strings.xml, as the library does', () => {
     write('google-services.json', servicesJson([]));
     write(
@@ -296,6 +336,20 @@ describe('runDoctor on Android', () => {
     expect(find(checks, "Couldn't read the SHA-1")).toMatchObject({
       status: 'warning',
       hint: expect.stringContaining('JDK'),
+    });
+  });
+});
+
+describe('runDoctor with Expo', () => {
+  it('warns when Expo fails to read the app config', () => {
+    write(
+      'node_modules/expo/config.js',
+      "exports.getConfig = () => { throw new Error('app.config.js: boom'); };"
+    );
+
+    expect(find(run(), "Expo couldn't read the app config")).toMatchObject({
+      status: 'warning',
+      message: expect.stringContaining('boom'),
     });
   });
 });
@@ -410,6 +464,25 @@ describe('runDoctor with the Expo config plugin', () => {
     expect(
       find(run(), 'registers the URL scheme com.googleusercontent.apps.333-a')
     ).toMatchObject({ status: 'ok' });
+  });
+
+  it('reads URL schemes around XML comments', () => {
+    write(
+      'ios/App/Info.plist',
+      infoPlist([`com.googleusercontent.apps.111-ios`])
+        .replace(
+          '<dict>',
+          `<dict><key>GIDClientID</key><string>${IOS}</string>`
+        )
+        .replace(
+          '<key>CFBundleURLTypes</key>',
+          '<key>CFBundleURLTypes</key><!-- Google sign-in -->'
+        )
+    );
+
+    expect(find(run(), 'registers the URL scheme')).toMatchObject({
+      status: 'ok',
+    });
   });
 
   it('only counts a scheme under CFBundleURLTypes', () => {

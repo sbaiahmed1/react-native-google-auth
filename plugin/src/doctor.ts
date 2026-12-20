@@ -91,19 +91,37 @@ const readText = (filePath: string): string | undefined => {
  * The Expo config of the app: through Expo itself when the app has it, which
  * also evaluates app.config.js and app.config.ts, or else from app.json.
  */
-const readAppConfig = (projectRoot: string): AppConfig | undefined => {
+const readAppConfig = (
+  checks: Check[],
+  projectRoot: string
+): AppConfig | undefined => {
+  let expoConfig: any;
   try {
-    const expoConfig = require(
+    expoConfig = require(
       require.resolve('expo/config', { paths: [projectRoot] })
     );
-    const { exp } = expoConfig.getConfig(projectRoot, {
-      skipSDKVersionRequirement: true,
-    });
-    if (exp) {
-      return exp as AppConfig;
-    }
   } catch {
-    // No Expo in the app, or a config Expo can't read
+    // No Expo in the app: app.json is all there is
+  }
+  if (expoConfig) {
+    try {
+      const { exp } = expoConfig.getConfig(projectRoot, {
+        skipSDKVersionRequirement: true,
+      });
+      if (exp) {
+        return exp as AppConfig;
+      }
+    } catch (error) {
+      // The checks below then miss what only app.config.js sets
+      checks.push({
+        status: 'warning',
+        platform: 'General',
+        message: `Expo couldn't read the app config: ${
+          (error as Error).message?.split('\n')[0] ?? String(error)
+        }`,
+        hint: 'The doctor read app.json alone. Fix the error, then run the doctor again.',
+      });
+    }
   }
   const json = readJson(path.join(projectRoot, 'app.json'));
   return json?.expo ?? undefined;
@@ -196,11 +214,48 @@ const defaultKeytool = (args: string[], env?: Record<string, string>) =>
     env: { ...process.env, ...env },
   });
 
+const withoutXmlComments = (xml: string) => xml.replace(/<!--[\s\S]*?-->/g, '');
+
+/**
+ * The string resources of res/values, with @string/ references resolved. A
+ * reference to a resource the doctor can't find stays as the reference.
+ */
+const readStringResources = (projectRoot: string): Map<string, string> => {
+  const folder = path.join(projectRoot, 'android/app/src/main/res/values');
+  const strings = new Map<string, string>();
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(folder).filter((file) => file.endsWith('.xml'));
+  } catch {
+    return strings;
+  }
+  for (const file of files) {
+    const xml = withoutXmlComments(readText(path.join(folder, file)) ?? '');
+    for (const match of xml.matchAll(
+      /<string\s+name="([^"]+)"[^>]*>([^<]*)<\/string>/g
+    )) {
+      strings.set(match[1]!, match[2]!.trim());
+    }
+  }
+  const resolve = (value: string, depth = 0): string => {
+    const reference = value.match(/^@string\/(\w+)$/)?.[1];
+    const target = reference ? strings.get(reference) : undefined;
+    return target === undefined || depth > 5
+      ? value
+      : resolve(target, depth + 1);
+  };
+  for (const [name, value] of strings) {
+    strings.set(name, resolve(value));
+  }
+  return strings;
+};
+
 /**
  * The URL schemes the app registers: the strings under CFBundleURLTypes,
  * then CFBundleURLSchemes. A string elsewhere in Info.plist doesn't count.
  */
-export const readUrlSchemes = (plist: string): string[] => {
+export const readUrlSchemes = (source: string): string[] => {
+  const plist = withoutXmlComments(source);
   const start = plist.search(/<key>\s*CFBundleURLTypes\s*<\/key>\s*<array>/);
   if (start < 0) {
     return [];
@@ -521,13 +576,9 @@ const checkAndroid = (
   }
 
   // The web client ID: the server client ID of Credential Manager
-  const stringsXml = readText(
-    path.join(projectRoot, 'android/app/src/main/res/values/strings.xml')
-  );
-  const stringResource = (name: string) =>
-    stringsXml
-      ?.match(new RegExp(`<string name="${name}"[^>]*>([^<]+)</string>`))?.[1]
-      ?.trim();
+  const strings = readStringResources(projectRoot);
+  // A blank resource doesn't count, as at runtime
+  const stringResource = (name: string) => strings.get(name) || undefined;
   // The order the library reads them in at runtime
   const webClientId =
     plugin?.webClientId ??
@@ -536,7 +587,15 @@ const checkAndroid = (
     (servicesFile
       ? readWebClientIdFromServicesJson(servicesFile, packageName)
       : undefined);
-  if (webClientId) {
+  if (webClientId?.startsWith('@')) {
+    // A reference to a resource outside res/values, such as a build variant's
+    checks.push({
+      status: 'warning',
+      platform: 'Android',
+      message: `The web client ID points to ${webClientId}, which the doctor can't find in res/values.`,
+      hint: 'Check that this resource holds the client ID of a "Web application" OAuth client.',
+    });
+  } else if (webClientId) {
     checks.push({
       status: 'ok',
       platform: 'Android',
@@ -737,9 +796,9 @@ const checkClientIdPair = (checks: Check[], checksSoFar: Check[]) => {
 
 /** Runs every check and returns them in report order. */
 export const runDoctor = (options: DoctorOptions): Check[] => {
-  const config = readAppConfig(options.projectRoot);
-  const plugin = readPluginOptions(config, options.projectRoot);
   const checks: Check[] = [];
+  const config = readAppConfig(checks, options.projectRoot);
+  const plugin = readPluginOptions(config, options.projectRoot);
 
   checkAndroid(checks, options, config, plugin);
   checkIos(checks, options, config, plugin);
