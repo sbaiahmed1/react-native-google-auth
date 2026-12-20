@@ -1,0 +1,108 @@
+---
+title: Web
+description: Sign in from the browser with react-native-web or Expo for web.
+group: Get started
+order: 5
+platforms: ['Web']
+---
+
+import FactTable from '../../components/FactTable.astro';
+import PropsTable from '../../components/PropsTable.astro';
+import { webMethodRows, webOptions } from '../props-data/api';
+
+The library runs in the browser with react-native-web, which Expo for web uses. It signs in with Google Identity Services, the sign-in Google offers to websites, and loads it for you.
+
+## Allow your site's address
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), under **APIs & Services**, then **Credentials**, open the client of type **Web application**. It is the client of your web client ID.
+1. Under **Authorized JavaScript origins**, add every address your app runs at, such as `https://example.com`.
+1. For development, add `http://localhost` and `http://localhost` with the port of your dev server, such as `http://localhost:8081`.
+
+Google blocks a sign-in from an address that isn't on the list, with the error `origin_mismatch`. The port is part of the address, so start your dev server on a fixed port.
+
+## Configure
+
+Pass your web client ID to `configure()`. It is required on the web:
+
+```tsx
+await GoogleAuth.configure({
+  webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com',
+});
+```
+
+`configure()` adds Google's script to the page. It rejects with `PLAY_SERVICES_NOT_AVAILABLE` when the script doesn't load within 10 seconds.
+
+Options for the web go in `web`, which iOS and Android ignore:
+
+<PropsTable rows={webOptions} />
+
+If your site sends a Content Security Policy, add `https://accounts.google.com/gsi/client` to `script-src`, and `https://accounts.google.com/gsi/` to `frame-src` and `connect-src`.
+
+## Sign in with the button
+
+On the web, `GoogleAuthButton` is Google's own button. Clicking it signs in by itself and calls `onSignIn`, so `onPress` isn't called:
+
+```tsx
+<GoogleAuthButton
+  onPress={signIn}
+  onSignIn={(response) => setUser(response.data.user)}
+  onError={(error) => console.error(error)}
+/>
+```
+
+The button is the dependable way to sign in on the web. `signIn()`, `signInSilently()` and `createAccount()` show Google's One Tap prompt instead, and the browser doesn't always show it. After the user closes One Tap, Google doesn't show it again for a while, and some browsers never show it. The call then resolves `cancelled` or `noSavedCredentialFound`.
+
+A sign-in can also arrive when no call waits for it, for example a One Tap result after the call gave up. To get those, add a listener:
+
+```tsx
+useEffect(
+  () => GoogleAuth.addSignInListener((response) => setUser(response.data.user)),
+  []
+);
+```
+
+## Ask for access to Google APIs
+
+`requestAuthorization()` opens Google's popup. Call it in a click handler, with no `await` before it, because browsers block a popup that a click didn't open:
+
+```tsx
+<Button
+  title="Connect Google Drive"
+  onPress={() => {
+    GoogleAuth.requestAuthorization({
+      scopes: [GoogleAuthScopes.DRIVE_READONLY],
+    }).then(handleResult);
+  }}
+/>
+```
+
+When the browser blocks the popup, the call rejects with `AUTHORIZATION_ERROR`, and `error.userInfo.type` is `popup_failed_to_open`. With `offlineAccess`, the result has a `serverAuthCode` and no access token.
+
+## What works differently
+
+The browser never gets a refresh token, and signing in returns no access token. These methods work differently from iOS and Android:
+
+<FactTable head={['Method', 'On the web']} rows={webMethodRows} />
+
+## Keep the session across a reload
+
+By default, the session ends when the page reloads, and `getCurrentUser()` returns `null`. Turn on `persistSession` to keep the user and the ID token in `localStorage` until the token expires, about an hour after the sign-in:
+
+```tsx
+await GoogleAuth.configure({
+  webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com',
+  web: { persistSession: true },
+});
+```
+
+Any script on your page can read the stored ID token. Leave the option off when your server stores the session itself, for example in a cookie.
+
+## Browsers
+
+- Safari, Firefox and every browser on iOS never sign in without a click. Turn on `itpSupport` to show One Tap in them.
+- Chrome shows One Tap as its own account picker. Some other browsers built on Chromium support that picker but never show it. Sign in with the button there.
+- The browser console shows a warning from Google that `initialize()` is called more than once. The library calls it for each One Tap prompt and draws the button again after each call.
+
+## Other bundlers
+
+Metro, which Expo uses, picks the `.web.js` files of the library. With webpack or Vite, add `.web.js` before `.js` in the extensions the bundler resolves.

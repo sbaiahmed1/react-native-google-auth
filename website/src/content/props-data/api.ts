@@ -5,7 +5,8 @@ export const configureOptions: PropRow[] = [
     name: 'webClientId',
     type: 'string',
     default: 'from your project setup',
-    description: 'Sets the web client ID. Android signs in with it, and on iOS it becomes the audience of the ID token.',
+    description:
+      'Sets the web client ID. Android and the web sign in with it, and on iOS it becomes the audience of the ID token. It is required on the web.',
   },
   {
     name: 'iosClientId',
@@ -85,6 +86,67 @@ export const configureOptions: PropRow[] = [
     platform: ['Android'],
     description: 'Does the same as `webClientId` on Android. It is deprecated, so use `webClientId`.',
   },
+  {
+    name: 'web',
+    type: 'WebOptions',
+    default: '{}',
+    platform: ['Web'],
+    description: 'Sets the options of the web, which the web page lists. iOS and Android ignore it.',
+  },
+];
+
+export const webOptions: PropRow[] = [
+  {
+    name: 'loadScript',
+    type: 'boolean',
+    default: 'true',
+    description:
+      "Adds Google's script to the page. Set it to `false` when your page loads `https://accounts.google.com/gsi/client` itself, for example to give it a Content Security Policy nonce.",
+  },
+  {
+    name: 'autoSelect',
+    type: 'boolean',
+    default: 'false',
+    description: 'Signs in without a click when the browser has exactly one Google account that already approved the app.',
+  },
+  {
+    name: 'context',
+    type: "'signin' | 'signup' | 'use'",
+    default: "'signin'",
+    description: 'Sets the title of the One Tap prompt.',
+  },
+  {
+    name: 'cancelOnTapOutside',
+    type: 'boolean',
+    default: 'true',
+    description: 'Closes the One Tap prompt when the user clicks outside it.',
+  },
+  {
+    name: 'itpSupport',
+    type: 'boolean',
+    default: 'false',
+    description: 'Shows One Tap in Safari, Firefox and the browsers of iOS, which block third-party cookies.',
+  },
+  {
+    name: 'useFedcmForButton',
+    type: 'boolean',
+    default: 'false',
+    description: "Uses the browser's own account picker for Google's button.",
+  },
+  {
+    name: 'persistSession',
+    type: 'boolean',
+    default: 'false',
+    description:
+      'Keeps the user and the ID token in `localStorage` until the token expires, so the session survives a reload. Any script on the page can read the stored token.',
+  },
+  {
+    name: 'promptTimeoutMs',
+    type: 'number',
+    default: '60000',
+    description:
+      'Sets how long a sign-in waits for One Tap to report a result, in milliseconds. Some browsers never report one.',
+  },
 ];
 
 export const signInOptions: PropRow[] = [
@@ -115,7 +177,8 @@ export const authorizationParams: PropRow[] = [
     type: 'boolean',
     default: 'false',
     platform: ['Android'],
-    description: 'Asks for consent again, so that Google issues a new refresh token. It applies with `offlineAccess`.',
+    description:
+      'Asks for consent again, so that Google issues a new refresh token. It applies with `offlineAccess`. The web has no equivalent.',
   },
 ];
 
@@ -154,7 +217,50 @@ export const buttonProps: PropRow[] = [
     name: 'textStyle',
     type: 'TextStyle',
     default: 'none',
-    description: 'Styles the label, for example with a font family.',
+    description: 'Styles the label, for example with a font family. The web ignores it, because Google draws the label.',
+  },
+  {
+    name: 'onSignIn',
+    type: '(response: SignInResponse) => void',
+    default: 'none',
+    platform: ['Web'],
+    description: 'Called with the result when a click on the button signed in.',
+  },
+  {
+    name: 'onError',
+    type: '(error: unknown) => void',
+    default: 'none',
+    platform: ['Web'],
+    description:
+      "Called when a click on the button didn't sign in, for example with an account outside `hostedDomain`, or when `configure()` failed.",
+  },
+  {
+    name: 'size',
+    type: "'large' | 'medium' | 'small'",
+    default: "'large'",
+    platform: ['Web'],
+    description: 'Sets the height of the button to 40, 32 or 20 pixels.',
+  },
+  {
+    name: 'width',
+    type: 'number',
+    default: 'none',
+    platform: ['Web'],
+    description: 'Sets the minimum width of the button in pixels, up to 400.',
+  },
+  {
+    name: 'locale',
+    type: 'string',
+    default: "the browser's language",
+    platform: ['Web'],
+    description: 'Sets the language of the button, such as `fr`.',
+  },
+  {
+    name: 'logoAlignment',
+    type: "'left' | 'center'",
+    default: "'left'",
+    platform: ['Web'],
+    description: 'Places the Google logo at the left or in the center.',
   },
 ];
 
@@ -221,6 +327,12 @@ export const methodRows: FactRow[] = [
   { label: '`clearCachedAccessToken(token)`', cells: ['Removes an access token from the cache on Android. Does nothing on iOS.'] },
   { label: '`signOut()`', cells: ['Forgets the session on the device.'] },
   { label: '`revokeAccess()`', cells: ["Removes the app's access to the account, then signs the user out."] },
+  {
+    label: '`addSignInListener(listener)`',
+    cells: [
+      'Calls `listener` with each sign-in on the web that no call waits for, such as a late One Tap result, and returns a function that removes it. Does nothing on iOS and Android.',
+    ],
+  },
   {
     label: '`checkPlayServices(showErrorDialog?)`',
     cells: [
@@ -309,6 +421,17 @@ export const errorRows: FactRow[] = [
   { label: '`NO_VIEW_CONTROLLER`', cells: ['Means that no screen is available to show the dialog on iOS.'] },
   { label: '`NO_BROWSER`', cells: ['Means that no browser could open the sign-in page, on an Android device without Google Play services.'] },
   { label: '`SIGN_IN_ERROR`', cells: ['Means that the sign-in failed for another reason. The message has the details.'] },
+  { label: '`EMPTY_CLIENT_ID`', cells: ['Means that `configure()` got no `webClientId` on the web.'] },
+  {
+    label: '`PLAY_SERVICES_NOT_AVAILABLE`',
+    cells: ["Means on the web that Google's script didn't load, for example because the network or a content blocker stopped it."],
+  },
+  {
+    label: '`NOT_IMPLEMENTED`',
+    cells: [
+      "Means that the web can't do it: `presentSignIn()`, and `signIn()` with `credentialManagerMode: 'interactive'`. Render `GoogleAuthButton` instead.",
+    ],
+  },
 ];
 
 export const inProgressRows: CompatRow[] = [
@@ -347,9 +470,12 @@ export const typeRows: FactRow[] = [
   },
   { label: '`PlayServicesInfo`', cells: ['Describes the result of `checkPlayServices()`.'] },
   {
-    label: '`GoogleAuthButtonProps`, `GoogleAuthButtonTheme`, `GoogleAuthButtonShape`, `GoogleAuthButtonVariant`',
-    cells: ['Describe the props of the button and the values of three of them.'],
+    label:
+      '`GoogleAuthButtonProps`, `GoogleAuthButtonTheme`, `GoogleAuthButtonShape`, `GoogleAuthButtonVariant`, `GoogleAuthButtonSize`',
+    cells: ['Describe the props of the button and the values of four of them.'],
   },
+  { label: '`WebConfigureParams`, `WebOptions`', cells: ['Describe the options of `configure()` with the `web` options.'] },
+  { label: '`SignInListener`', cells: ['Describes the function that `addSignInListener()` takes.'] },
   {
     label: '`GoogleAuthErrorCode`, `GoogleAuthStatusCode`',
     cells: ['Describe the values of `GoogleAuthErrorCodes` and `GoogleAuthStatusCodes`.'],
@@ -368,4 +494,38 @@ export const typeRows: FactRow[] = [
   { label: '`isErrorWithCode(error)`', cells: ['Returns `true` when the error has a `code` and a `message`.'] },
   { label: '`createErrorResponse(code, message)`', cells: ['Returns a new `GoogleAuthError`.'] },
   { label: '`mapNativeErrorCode(nativeCode)`', cells: ['Returns the `GoogleAuthErrorCodes` value for an error code of the native side.'] },
+];
+
+export const webMethodRows: FactRow[] = [
+  {
+    label: '`signIn()`',
+    cells: [
+      "Returns the session while its ID token is valid, or shows One Tap. Rejects with `NOT_IMPLEMENTED` when `credentialManagerMode` is `'interactive'`.",
+    ],
+  },
+  {
+    label: '`signInSilently()`',
+    cells: [
+      'Shows One Tap when an account signed in on this browser before. Otherwise resolves `noSavedCredentialFound` without showing anything.',
+    ],
+  },
+  { label: '`createAccount()`', cells: ['Shows One Tap with the sign-up title, and never signs in without a click.'] },
+  { label: '`presentSignIn()`', cells: ['Rejects with `NOT_IMPLEMENTED`. Render `GoogleAuthButton` instead.'] },
+  { label: '`hasPreviousSignIn()`', cells: ["Returns `true` when an account signed in on this browser and didn't sign out."] },
+  {
+    label: '`getCurrentUser()`',
+    cells: ['Returns the user of the last sign-in. After a reload it returns `null`, unless `persistSession` is on.'],
+  },
+  { label: '`getTokens()`', cells: ['Returns the ID token and its expiry, with `accessToken` set to `null`.'] },
+  {
+    label: '`refreshTokens()`',
+    cells: [
+      'Gets a new ID token from One Tap, which can show the prompt. Rejects with `TOKEN_REFRESH_FAILED` when none comes back.',
+    ],
+  },
+  { label: '`isTokenExpired()`', cells: ['Checks the ID token.'] },
+  { label: '`requestAuthorization()`', cells: ["Opens Google's popup each time, even when every scope was granted."] },
+  { label: '`clearCachedAccessToken()`', cells: ['Does nothing.'] },
+  { label: '`signOut()`', cells: ['Forgets the session and stops the automatic sign-in.'] },
+  { label: '`checkPlayServices()`', cells: ["Returns `{ isAvailable: true }` once Google's script has loaded."] },
 ];

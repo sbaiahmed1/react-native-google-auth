@@ -1,4 +1,4 @@
-export const PLATFORM_TAGS = ['iOS', 'Android'] as const;
+export const PLATFORM_TAGS = ['iOS', 'Android', 'Web'] as const;
 
 export type PlatformTag = (typeof PLATFORM_TAGS)[number];
 

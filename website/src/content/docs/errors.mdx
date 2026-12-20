@@ -41,6 +41,8 @@ Some calls reject with `IN_PROGRESS` when another call is still running:
 
 Android doesn't reject a second sign-in call, so disable your sign-in button while a sign-in is running.
 
+On the web, a sign-in method rejects while another one shows One Tap, and `requestAuthorization()` rejects while Google's popup is open.
+
 ## The codes
 
 <FactTable head={['Code', 'Meaning']} rows={errorRows} />

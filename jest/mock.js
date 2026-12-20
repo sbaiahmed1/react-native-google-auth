@@ -6,6 +6,11 @@
  * the real JS API (`GoogleAuth`, the type guards, the error helpers) runs
  * against it. Change an answer in a test with, for example,
  * `mockGoogleAuthNativeModule.signIn.mockResolvedValueOnce({ type: 'cancelled', data: null })`.
+ *
+ * It replaces the iOS and Android module only. A Jest project that resolves
+ * `.web` files first loads the web module, which this mock doesn't replace.
+ * `GoogleAuth.addSignInListener()` comes from the real JS API, where it does
+ * nothing off the web.
  */
 
 const mockUser = {
