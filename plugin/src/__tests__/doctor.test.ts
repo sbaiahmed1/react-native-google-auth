@@ -56,6 +56,7 @@ const run = (extra: Partial<Parameters<typeof runDoctor>[0]> = {}) =>
   runDoctor({
     projectRoot: root,
     homeDir: home,
+    runApksigner: () => `Signer #1 certificate SHA-1 digest: ${RELEASE_SHA1}\n`,
     runKeytool: (args) =>
       keytoolOutput(
         args.includes('-jarfile') ||
@@ -81,6 +82,14 @@ afterEach(() => {
 });
 
 describe('parseSha1', () => {
+  it('reads the SHA-1 of apksigner', () => {
+    expect(
+      parseSha1(
+        `Signer #1 certificate SHA-1 digest: ${DEBUG_SHA1.toUpperCase()}`
+      )
+    ).toEqual([DEBUG_SHA1]);
+  });
+
   it('reads the SHA-1 lines of keytool, in both spellings', () => {
     expect(parseSha1(keytoolOutput(DEBUG_SHA1))).toEqual([DEBUG_SHA1]);
     expect(parseSha1(`SHA-1: ${formatSha1(RELEASE_SHA1)}`)).toEqual([
@@ -109,7 +118,7 @@ describe('runDoctor on Android', () => {
     write('android/app/google-services.json', servicesJson([RELEASE_SHA1]));
 
     expect(find(run(), "isn't in google-services.json")).toMatchObject({
-      status: 'error',
+      status: 'warning',
       message: expect.stringContaining(formatSha1(DEBUG_SHA1)),
     });
   });
@@ -131,9 +140,52 @@ describe('runDoctor on Android', () => {
     const checks = run({ keystore: 'release.keystore', apk: 'app.apk' });
 
     expect(find(checks, 'SHA-1 of release.keystore')).toMatchObject({
-      status: 'error',
+      status: 'warning',
     });
-    expect(find(checks, 'SHA-1 of app.apk')).toMatchObject({ status: 'error' });
+    expect(find(checks, 'SHA-1 of app.apk')).toMatchObject({
+      status: 'warning',
+      message: expect.stringContaining(formatSha1(RELEASE_SHA1)),
+    });
+  });
+
+  it('reads an APK with keytool when apksigner is missing', () => {
+    write('android/app/google-services.json', servicesJson([RELEASE_SHA1]));
+
+    const checks = run({
+      apk: 'app.apk',
+      runApksigner: () => {
+        throw new Error('spawn apksigner ENOENT');
+      },
+    });
+
+    expect(find(checks, 'SHA-1 of app.apk')).toMatchObject({ status: 'ok' });
+  });
+
+  it('reads an AAB with keytool only', () => {
+    const runApksigner = jest.fn(() => '');
+    write('android/app/google-services.json', servicesJson([RELEASE_SHA1]));
+
+    const checks = run({ apk: 'app.aab', runApksigner });
+
+    expect(find(checks, 'SHA-1 of app.aab')).toMatchObject({ status: 'ok' });
+    expect(runApksigner).not.toHaveBeenCalled();
+  });
+
+  it('warns when no tool can read the APK', () => {
+    const checks = run({
+      apk: 'app.apk',
+      runApksigner: () => '',
+      runKeytool: (args) => {
+        if (args.includes('-jarfile')) {
+          throw new Error('Not a signed jar file');
+        }
+        return keytoolOutput(DEBUG_SHA1);
+      },
+    });
+
+    expect(find(checks, "Couldn't read the signing certificate")).toMatchObject(
+      { status: 'warning' }
+    );
   });
 
   it('prints the SHA-1 to register when no file lists the clients', () => {

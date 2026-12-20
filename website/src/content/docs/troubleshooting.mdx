@@ -31,7 +31,9 @@ npx react-native-google-auth doctor --keystore android/app/release.keystore --al
 npx react-native-google-auth doctor --apk android/app/build/outputs/apk/release/app-release.apk
 ```
 
-The doctor exits with code 1 when it finds an error, so you can run it in CI. Pass `--json` to read the results from a script.
+Reading an APK needs `apksigner`, from the build tools of the Android SDK.
+
+The doctor exits with code 1 when it finds an error, so you can run it in CI. A SHA-1 missing from `google-services.json` is only a warning, because the Android client can exist in the Google Cloud console alone. Pass `--json` to read the results from a script.
 
 ## Sign-in
 
