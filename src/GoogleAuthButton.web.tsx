@@ -1,4 +1,10 @@
-import { useEffect, useId, useRef, type ComponentRef } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type ComponentRef,
+} from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { GoogleAuthButtonProps } from './GoogleAuthButton';
 import type { GsiButtonConfiguration } from './web/gsi';
@@ -57,7 +63,10 @@ export function GoogleAuthButton({
   const id = useId();
   // The latest callbacks, without drawing the button again when they change
   const callbacks = useRef({ onSignIn, onError });
-  callbacks.current = { onSignIn, onError };
+  // Written after the commit, so a discarded render can't leave its callbacks
+  useLayoutEffect(() => {
+    callbacks.current = { onSignIn, onError };
+  });
 
   useEffect(() => {
     state.buttons.set(id, {
@@ -83,7 +92,9 @@ export function GoogleAuthButton({
           theme: THEMES[theme] ?? 'outline',
           shape,
           size,
-          text: TEXTS[label],
+          text: Object.prototype.hasOwnProperty.call(TEXTS, label)
+            ? TEXTS[label]
+            : undefined,
           width: width === undefined ? undefined : String(width),
           locale,
           logo_alignment: logoAlignment,
@@ -100,6 +111,13 @@ export function GoogleAuthButton({
       node?.replaceChildren();
     };
   }, [id, theme, shape, variant, label, size, width, locale, logoAlignment]);
+
+  // pointerEvents blocks the mouse only: inert also takes Google's button out
+  // of keyboard focus
+  useEffect(() => {
+    const node = ref.current as unknown as HTMLElement | null;
+    node?.toggleAttribute('inert', !!disabled);
+  }, [disabled]);
 
   const height = HEIGHTS[size] ?? HEIGHTS.large;
   return (

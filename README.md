@@ -98,7 +98,18 @@ export function SignInScreen() {
     }
   };
 
-  return <GoogleAuthButton onPress={signIn} disabled={busy} />;
+  return (
+    <GoogleAuthButton
+      onPress={signIn}
+      // On the web the button is Google's own: a click signs in by itself
+      // and calls onSignIn instead of onPress
+      onSignIn={(response) =>
+        console.log('Signed in as', response.data.user.email)
+      }
+      onError={console.error}
+      disabled={busy}
+    />
+  );
 }
 ```
 

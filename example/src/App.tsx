@@ -641,7 +641,9 @@ function SignedOut({
               Send a nonce
             </Text>
             <Text style={[styles.body, { color: palette.textMuted }]}>
-              Put a one-time value in the ID token
+              {Platform.OS === 'web'
+                ? "Put a one-time value in the ID token. Step by step only: Google's button takes no nonce"
+                : 'Put a one-time value in the ID token'}
             </Text>
           </View>
           <Switch
