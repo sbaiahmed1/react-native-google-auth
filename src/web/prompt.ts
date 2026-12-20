@@ -78,6 +78,16 @@ export const runPrompt = ({
       state.pending = null;
       clearTimeout(timeout);
       done();
+      if (loginHint !== undefined) {
+        // The hint is for this prompt only: a click on GoogleAuthButton must
+        // not carry it. Once Google's callback has returned, put back the
+        // configuration of configure(), unless another prompt started.
+        setTimeout(() => {
+          if (!state.pending) {
+            initialize();
+          }
+        }, 0);
+      }
     };
 
     const timeout = setTimeout(() => {
