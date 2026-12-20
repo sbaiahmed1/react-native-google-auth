@@ -78,8 +78,10 @@ export const runPrompt = ({
     };
 
     const timeout = setTimeout(() => {
-      accounts.id.cancel();
+      // Settle first: cancel() makes Google report a dismissed moment
+      // (cancel_called) right away, which would otherwise resolve cancelled
       settle(() => resolve(NO_CREDENTIAL));
+      accounts.id.cancel();
     }, state.config?.web?.promptTimeoutMs ?? DEFAULT_TIMEOUT_MS);
 
     state.pending = pending;

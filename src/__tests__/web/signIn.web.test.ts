@@ -135,6 +135,10 @@ describe('signIn on the web', () => {
   it('resolves noSavedCredentialFound when One Tap never reports', async () => {
     await configure({ web: { promptTimeoutMs: 5000 } });
     const signedIn = GoogleAuthWeb.signIn({});
+    // Like Google Identity Services, report cancel() as a dismissed moment
+    gsi.cancel.mockImplementation(() =>
+      gsi.listener()(moment({ dismissed: 'cancel_called' }))
+    );
     jest.advanceTimersByTime(5000);
 
     await expect(signedIn).resolves.toEqual({
