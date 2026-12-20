@@ -33,6 +33,8 @@ const { idToken } = await GoogleAuth.getTokens();
 
 `refreshTokens()` gets a new ID token from Google. It can show the account sheet on Android, and the One Tap prompt on the web.
 
+On the web, the user can pick another account in that prompt, and the new token is then for that account. Compare `getCurrentUser()` before and after `refreshTokens()` when your app depends on the account staying the same.
+
 `isTokenExpired()` checks the access token on iOS, and the ID token on Android and the web.
 
 ## Tokens on the web
