@@ -200,12 +200,13 @@ describe('revokeAccess on the web', () => {
 describe('restoring the session', () => {
   const SESSION_KEY = 'react-native-google-auth:session';
 
-  const reload = async (web: object = {}) => {
+  const reload = async (web: object = {}, hostedDomain?: string) => {
     jest.isolateModules(() => {
       GoogleAuthWeb = require('../../NativeGoogleAuth.web').default;
     });
     await GoogleAuthWeb.configure({
       webClientId: CLIENT_ID,
+      hostedDomain,
       web,
     } as Parameters<typeof GoogleAuthWeb.configure>[0]);
   };
@@ -295,5 +296,60 @@ describe('restoring the session', () => {
 
     await expect(GoogleAuthWeb.getCurrentUser()).resolves.toBeNull();
     expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+  });
+
+  describe('with a hosted domain', () => {
+    const expectSignedOut = async () => {
+      await expect(GoogleAuthWeb.getCurrentUser()).resolves.toBeNull();
+      await expect(GoogleAuthWeb.hasPreviousSignIn()).resolves.toBe(false);
+      expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+      expect(gsi.disableAutoSelect).toHaveBeenCalled();
+    };
+
+    it('drops a restored session of another domain', async () => {
+      await reload({ persistSession: true });
+      await signIn({ hd: 'other.com' });
+
+      await reload({ persistSession: true }, 'example.com');
+
+      await expectSignedOut();
+      await expect(GoogleAuthWeb.signInSilently({})).resolves.toEqual({
+        type: 'noSavedCredentialFound',
+        data: null,
+      });
+    });
+
+    it('drops the session when a new configure() sets the domain', async () => {
+      await signIn();
+
+      await GoogleAuthWeb.configure({
+        webClientId: CLIENT_ID,
+        hostedDomain: 'example.com',
+      });
+
+      await expectSignedOut();
+    });
+
+    it('drops a personal account when the domain is *', async () => {
+      await reload({ persistSession: true });
+      await signIn();
+
+      await reload({ persistSession: true }, '*');
+
+      await expectSignedOut();
+    });
+
+    it('keeps a session of the domain', async () => {
+      await reload({ persistSession: true });
+      await signIn({ hd: 'example.com' });
+
+      await reload({ persistSession: true }, 'example.com');
+
+      await expect(GoogleAuthWeb.getCurrentUser()).resolves.toMatchObject({
+        id: '1001',
+      });
+      expect(localStorage.getItem(SESSION_KEY)).not.toBeNull();
+      expect(gsi.disableAutoSelect).not.toHaveBeenCalled();
+    });
   });
 });

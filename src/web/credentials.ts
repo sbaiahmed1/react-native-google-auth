@@ -6,6 +6,18 @@ import { state } from './state';
 import { rememberSignIn, saveSession } from './storage';
 
 /**
+ * Whether the configured hosted domain allows an account with this `hd`
+ * claim. `*` allows any Google Workspace account, which always has one.
+ */
+export const isAllowedByHostedDomain = (hd: string | undefined): boolean => {
+  const hostedDomain = state.config?.hostedDomain;
+  if (!hostedDomain) {
+    return true;
+  }
+  return hostedDomain === '*' ? !!hd : hd === hostedDomain;
+};
+
+/**
  * Turns an ID token from Google Identity Services into a sign-in response,
  * and makes it the current session.
  */
@@ -16,14 +28,10 @@ export const toSignInResponse = (
 
   // `hd` only limits the accounts Google offers: check the token too, as the
   // native modules do
-  const hostedDomain = state.config?.hostedDomain;
-  if (
-    hostedDomain &&
-    (hostedDomain === '*' ? !claims.hd : claims.hd !== hostedDomain)
-  ) {
+  if (!isAllowedByHostedDomain(claims.hd)) {
     throw createErrorResponse(
       GoogleAuthErrorCodes.HOSTED_DOMAIN_MISMATCH,
-      `The account is not in the ${hostedDomain} domain`
+      `The account is not in the ${state.config?.hostedDomain} domain`
     );
   }
 
