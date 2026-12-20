@@ -153,6 +153,9 @@ function Example() {
           // The web OAuth client ID (see the README for why the option has this name)
           androidClientId:
             '113079111701-d91tmclfhambj5f0ul3fk5t81opa6o79.apps.googleusercontent.com',
+          // The same web client, for sign-in in a browser
+          webClientId:
+            '113079111701-d91tmclfhambj5f0ul3fk5t81opa6o79.apps.googleusercontent.com',
           scopes: [GoogleAuthScopes.EMAIL, GoogleAuthScopes.PROFILE],
           // Turns on the browser sign-in for devices without Google Play services
           androidBrowserClientId:

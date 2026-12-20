@@ -18,8 +18,23 @@ describe('package on the web', () => {
   });
 
   it('passes NOT_IMPLEMENTED through the public API', async () => {
-    await expect(
-      GoogleAuth.configure({ webClientId: 'web.apps.googleusercontent.com' })
-    ).rejects.toMatchObject({ code: GoogleAuthErrorCodes.NOT_IMPLEMENTED });
+    await expect(GoogleAuth.getTokens()).rejects.toMatchObject({
+      code: GoogleAuthErrorCodes.NOT_IMPLEMENTED,
+    });
+  });
+
+  it('passes the web options to the web module', async () => {
+    const initialize = jest.fn();
+    Object.assign(window, { google: { accounts: { id: { initialize } } } });
+
+    await GoogleAuth.configure({
+      webClientId: 'web.apps.googleusercontent.com',
+      web: { autoSelect: true },
+    });
+
+    expect(initialize).toHaveBeenCalledWith(
+      expect.objectContaining({ auto_select: true })
+    );
+    delete (window as { google?: unknown }).google;
   });
 });
