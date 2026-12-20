@@ -18,6 +18,7 @@ import {
   type GoogleAuthButtonShape,
   type GoogleAuthButtonTheme,
   type OneTapResponse,
+  type SignInResponse,
   type User,
 } from 'react-native-google-auth';
 import {
@@ -208,6 +209,22 @@ function Example() {
         : `Signed in as ${response.data.user.email}`;
     });
 
+  // On the web the button is Google's own, and signs in without onPress
+  const buttonSignedIn = (response: SignInResponse) => {
+    setUser(response.data.user);
+    setTokens(null);
+    setGrantedScopes(null);
+    GoogleAuth.isTokenExpired().then(setTokenExpired);
+    addLog(
+      'Sign in with Google',
+      `Signed in as ${response.data.user.email}`,
+      'success'
+    );
+  };
+
+  const buttonFailed = (error: unknown) =>
+    addLog('Sign in with Google', describeError(error), 'danger');
+
   /**
    * Getting or refreshing tokens can sign in another account on Android, when
    * the user picks one in the sheet. Show that account, and drop the grants
@@ -351,6 +368,8 @@ function Example() {
             sendNonce={sendNonce}
             onSendNonce={setSendNonce}
             onSignIn={() => signInWith('Sign in', GoogleAuth.signIn)}
+            onButtonSignIn={buttonSignedIn}
+            onButtonError={buttonFailed}
             rows={
               <>
                 <ActionRow
@@ -560,6 +579,8 @@ function SignedOut({
   sendNonce,
   onSendNonce,
   onSignIn,
+  onButtonSignIn,
+  onButtonError,
   rows,
 }: {
   palette: Palette;
@@ -571,6 +592,8 @@ function SignedOut({
   sendNonce: boolean;
   onSendNonce: (value: boolean) => void;
   onSignIn: () => void;
+  onButtonSignIn: (response: SignInResponse) => void;
+  onButtonError: (error: unknown) => void;
   rows: React.ReactNode;
 }) {
   return (
@@ -585,6 +608,8 @@ function SignedOut({
             theme={buttonTheme}
             shape={buttonShape}
             onPress={onSignIn}
+            onSignIn={onButtonSignIn}
+            onError={onButtonError}
             disabled={busy}
             style={styles.signInButton}
           />
@@ -593,6 +618,8 @@ function SignedOut({
             shape={buttonShape}
             variant="icon"
             onPress={onSignIn}
+            onSignIn={onButtonSignIn}
+            onError={onButtonError}
             disabled={busy}
           />
         </View>

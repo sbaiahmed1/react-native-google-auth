@@ -7,6 +7,23 @@ export interface CredentialResponse {
   /** The ID token, a JWT */
   credential: string;
   select_by?: string;
+  /** The `state` of the button that was clicked */
+  state?: string;
+}
+
+export interface GsiButtonConfiguration {
+  type: 'standard' | 'icon';
+  theme?: 'outline' | 'filled_blue' | 'filled_black';
+  size?: 'large' | 'medium' | 'small';
+  text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin';
+  shape?: 'rectangular' | 'pill' | 'circle' | 'square';
+  logo_alignment?: 'left' | 'center';
+  /** Minimum width in pixels, at most 400 */
+  width?: string;
+  locale?: string;
+  click_listener?: () => void;
+  /** Returned in the CredentialResponse of a click on this button */
+  state?: string;
 }
 
 export interface IdConfiguration {
@@ -36,6 +53,7 @@ export interface GoogleAccountsId {
   initialize(config: IdConfiguration): void;
   prompt(listener?: (notification: PromptMomentNotification) => void): void;
   cancel(): void;
+  renderButton(parent: HTMLElement, options: GsiButtonConfiguration): void;
   disableAutoSelect(): void;
   revoke(
     hint: string,

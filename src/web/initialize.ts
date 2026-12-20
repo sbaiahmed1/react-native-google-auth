@@ -28,6 +28,8 @@ export const initialize = (overrides: Partial<IdConfiguration> = {}) => {
   accounts.id.initialize(
     withoutUndefined({ ...state.idConfig!, ...withoutUndefined(overrides) })
   );
+  // A new configuration may detach the rendered buttons: draw them again
+  state.initializeListeners.forEach((listener) => listener());
 };
 
 export const setIdConfig = (config: IdConfiguration) => {

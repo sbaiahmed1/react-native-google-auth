@@ -153,6 +153,7 @@ export type {
   GoogleAuthButtonTheme,
   GoogleAuthButtonShape,
   GoogleAuthButtonVariant,
+  GoogleAuthButtonSize,
 } from './GoogleAuthButton';
 
 // Export GoogleAuthScopes enum

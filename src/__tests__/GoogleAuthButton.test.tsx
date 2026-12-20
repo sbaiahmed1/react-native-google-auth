@@ -89,6 +89,28 @@ describe('GoogleAuthButton', () => {
     expect(StyleSheet.flatten(text.props.style).flexShrink).toBe(1);
   });
 
+  it('keeps the web-only props off the Pressable', () => {
+    const { button } = render({
+      onSignIn: jest.fn(),
+      onError: jest.fn(),
+      size: 'small',
+      width: 200,
+      locale: 'fr',
+      logoAlignment: 'center',
+    });
+
+    for (const prop of [
+      'onSignIn',
+      'onError',
+      'size',
+      'width',
+      'locale',
+      'logoAlignment',
+    ]) {
+      expect(button.props).not.toHaveProperty(prop);
+    }
+  });
+
   it('calls onPress', () => {
     const onPress = jest.fn();
     const { button } = render({ onPress });
