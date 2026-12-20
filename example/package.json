@@ -4,14 +4,14 @@
   "private": true,
   "main": "index.js",
   "scripts": {
-    "start": "expo start --dev-client",
+    "start": "yarn workspace react-native-google-auth build:plugin && expo start --dev-client",
     "android": "yarn workspace react-native-google-auth build:plugin && expo run:android",
     "ios": "yarn workspace react-native-google-auth build:plugin && expo run:ios",
-    "web": "expo start --web",
+    "web": "yarn workspace react-native-google-auth build:plugin && expo start --web",
     "prebuild": "yarn workspace react-native-google-auth build:plugin && expo prebuild --clean",
     "build:android": "cd android && ./gradlew assembleDebug --no-daemon --console=plain -PreactNativeArchitectures=arm64-v8a",
     "build:ios": "xcodebuild ONLY_ACTIVE_ARCH=YES -workspace ios/GoogleAuthExample.xcworkspace -scheme GoogleAuthExample -configuration Debug -sdk iphonesimulator -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO -quiet",
-    "build:web": "expo export --platform web"
+    "build:web": "yarn workspace react-native-google-auth build:plugin && expo export --platform web"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",
