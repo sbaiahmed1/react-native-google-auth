@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import NativeGoogleAuth from './NativeGoogleAuth';
 import type {
   ConfigureParams,
@@ -17,6 +18,7 @@ import type {
 } from './NativeGoogleAuth';
 import { GoogleAuthScopes } from './NativeGoogleAuth';
 import { GoogleAuthErrorCodes, createErrorResponse } from './errors';
+import type { WebConfigureParams } from './web/types';
 
 // Error handling wrapper
 const handleError = (error: any, operation: string) => {
@@ -105,6 +107,7 @@ const withSignInOptions = <T,>(
 };
 
 // Export types
+export type { WebConfigureParams, WebOptions } from './web/types';
 export type {
   ConfigureParams,
   SignInOptions,
@@ -160,8 +163,14 @@ export const GoogleAuth = {
   /**
    * Configure Google Sign-In with the provided parameters
    */
-  configure: (params: ConfigureParams): Promise<void> => {
-    return NativeGoogleAuth.configure(params);
+  configure: (params: WebConfigureParams): Promise<void> => {
+    if (Platform.OS === 'web') {
+      return NativeGoogleAuth.configure(params);
+    }
+    // Web options never reach the native modules
+    const nativeParams = { ...params };
+    delete nativeParams.web;
+    return NativeGoogleAuth.configure(nativeParams);
   },
 
   /**

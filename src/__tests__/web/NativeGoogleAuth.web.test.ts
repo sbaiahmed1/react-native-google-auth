@@ -13,7 +13,6 @@ describe('web module', () => {
   });
 
   it.each([
-    'configure',
     'signIn',
     'signInSilently',
     'createAccount',
@@ -41,7 +40,7 @@ describe('web module', () => {
     await expect(GoogleAuthWeb.isTokenExpired()).resolves.toBe(true);
   });
 
-  it('reports Google Identity Services as unavailable', async () => {
+  it('reports Google Identity Services as unavailable before it loads', async () => {
     await expect(GoogleAuthWeb.checkPlayServices()).resolves.toEqual({
       isAvailable: false,
     });
