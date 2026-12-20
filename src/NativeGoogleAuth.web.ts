@@ -10,7 +10,11 @@
 import type { SignInResponse, Spec } from './NativeGoogleAuth';
 import { createErrorResponse, GoogleAuthErrorCodes } from './errors';
 import { requestAuthorization } from './web/authorize';
-import { handleCredential, isAllowedByHostedDomain } from './web/credentials';
+import {
+  handleCredential,
+  isAllowedByHostedDomain,
+  notifyListeners,
+} from './web/credentials';
 import { notImplemented } from './web/errors';
 import {
   getGoogleAccounts,
@@ -270,12 +274,18 @@ const GoogleAuthWeb: Spec = {
   // The browser gets no refresh token: a new ID token comes from One Tap with
   // automatic sign-in, which may show UI. It never opens a popup.
   refreshTokens: async () => {
+    const previousUserId = state.lastCredential?.user.id;
     const result = await runPrompt({ autoSelect: true });
     if (result.type !== 'success') {
       throw createErrorResponse(
         GoogleAuthErrorCodes.TOKEN_REFRESH_FAILED,
         'Google did not return a new ID token without the user: sign in again'
       );
+    }
+    // The user can pick another account in One Tap: that is a new sign-in,
+    // which the app learns about from its listeners
+    if (previousUserId && result.data.user.id !== previousUserId) {
+      notifyListeners(result);
     }
     return currentTokens();
   },

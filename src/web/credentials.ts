@@ -60,7 +60,7 @@ const callSafely = (callback: () => void) => {
   }
 };
 
-const notifyListeners = (result: SignInResponse) => {
+export const notifyListeners = (result: SignInResponse) => {
   // One failing listener must not keep the sign-in from the others
   state.listeners.forEach((listener) => callSafely(() => listener(result)));
 };
