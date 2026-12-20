@@ -39,6 +39,8 @@ export interface DoctorOptions {
   apk?: string;
   /** Runs keytool: replaced in tests */
   runKeytool?: (args: string[]) => string;
+  /** Runs apksigner: replaced in tests */
+  runApksigner?: (args: string[]) => string;
   homeDir?: string;
 }
 
@@ -83,8 +85,24 @@ const readText = (filePath: string): string | undefined => {
   }
 };
 
-/** The `expo` object of app.json, when the app has one. */
+/**
+ * The Expo config of the app: through Expo itself when the app has it, which
+ * also evaluates app.config.js and app.config.ts, or else from app.json.
+ */
 const readAppConfig = (projectRoot: string): AppConfig | undefined => {
+  try {
+    const expoConfig = require(
+      require.resolve('expo/config', { paths: [projectRoot] })
+    );
+    const { exp } = expoConfig.getConfig(projectRoot, {
+      skipSDKVersionRequirement: true,
+    });
+    if (exp) {
+      return exp as AppConfig;
+    }
+  } catch {
+    // No Expo in the app, or a config Expo can't read
+  }
   const json = readJson(path.join(projectRoot, 'app.json'));
   return json?.expo ?? undefined;
 };
@@ -161,11 +179,52 @@ const defaultKeytool = (args: string[]): string =>
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
-/** The SHA-1 lines of keytool's output, as lowercase hex without colons. */
-export const parseSha1 = (output: string): string[] =>
-  Array.from(output.matchAll(/SHA-?1:\s*([0-9A-Fa-f:]{59})/g), (match) =>
+/**
+ * apksigner from the newest build tools of the Android SDK, or the one on the
+ * PATH. keytool can't read an APK signed with the v2 or v3 scheme only, which
+ * is what recent builds are.
+ */
+const findApksigner = (homeDir: string): string => {
+  const sdkDirs = [
+    process.env.ANDROID_HOME,
+    process.env.ANDROID_SDK_ROOT,
+    path.join(homeDir, 'Library', 'Android', 'sdk'),
+    path.join(homeDir, 'Android', 'Sdk'),
+  ];
+  for (const sdk of sdkDirs) {
+    if (!sdk) {
+      continue;
+    }
+    let versions: string[];
+    try {
+      versions = fs.readdirSync(path.join(sdk, 'build-tools'));
+    } catch {
+      continue;
+    }
+    versions.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    for (const version of versions) {
+      const candidate = path.join(sdk, 'build-tools', version, 'apksigner');
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  return 'apksigner';
+};
+
+/**
+ * The SHA-1 lines of keytool's or apksigner's output, as lowercase hex
+ * without colons.
+ */
+export const parseSha1 = (output: string): string[] => [
+  ...Array.from(output.matchAll(/SHA-?1:\s*([0-9A-Fa-f:]{59})/g), (match) =>
     match[1]!.replace(/:/g, '').toLowerCase()
-  );
+  ),
+  ...Array.from(
+    output.matchAll(/certificate SHA-1 digest:\s*([0-9a-fA-F]{40})/g),
+    (match) => match[1]!.toLowerCase()
+  ),
+];
 
 /** AA:BB:… as Google Cloud shows it. */
 export const formatSha1 = (hex: string): string =>
@@ -294,21 +353,44 @@ const readSigningKeys = (
 
   if (options.apk) {
     const apk = path.resolve(options.projectRoot, options.apk);
-    try {
-      for (const sha1 of parseSha1(
-        runKeytool(['-printcert', '-jarfile', apk])
-      )) {
-        keys.push({
-          source: displayPath(apk, options.projectRoot, homeDir),
-          sha1,
-        });
+    const runApksigner =
+      options.runApksigner ??
+      ((args: string[]) =>
+        execFileSync(findApksigner(homeDir), args, {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }));
+    // An AAB is signed like a JAR, which keytool reads. An APK may carry
+    // only a v2 or v3 signature, which only apksigner reads.
+    const readers = apk.endsWith('.aab')
+      ? [() => runKeytool(['-printcert', '-jarfile', apk])]
+      : [
+          () => runApksigner(['verify', '--print-certs', apk]),
+          () => runKeytool(['-printcert', '-jarfile', apk]),
+        ];
+    let sha1s: string[] = [];
+    for (const read of readers) {
+      try {
+        sha1s = parseSha1(read());
+      } catch {
+        sha1s = [];
       }
-    } catch {
+      if (sha1s.length > 0) {
+        break;
+      }
+    }
+    for (const sha1 of new Set(sha1s)) {
+      keys.push({
+        source: displayPath(apk, options.projectRoot, homeDir),
+        sha1,
+      });
+    }
+    if (sha1s.length === 0) {
       checks.push({
         status: 'warning',
         platform: 'Android',
         message: `Couldn't read the signing certificate of ${apk}.`,
-        hint: 'Pass a signed APK or AAB.',
+        hint: 'Pass a signed APK or AAB. Reading an APK needs apksigner, from the build tools of the Android SDK.',
       });
     }
   }
@@ -426,8 +508,9 @@ const checkAndroid = (
         message: `SHA-1 of ${key.source} is registered: ${sha1}.`,
       });
     } else {
+      // A warning: the Android client may exist in Google Cloud only
       checks.push({
-        status: 'error',
+        status: 'warning',
         platform: 'Android',
         message: `SHA-1 of ${key.source} isn't in google-services.json: ${sha1}.`,
         hint: `Add it to the Android app ${packageName ?? ''} in the Firebase console, or to its Android OAuth client in the Google Cloud console. Without it, sign-in fails with DEVELOPER_ERROR.`,
