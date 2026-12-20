@@ -94,7 +94,18 @@ export const main = (
     }
   }
 
-  const checks = runDoctor(options);
+  // Expo may print while it evaluates app.config.js. Send that to stderr,
+  // so that stdout holds the report alone and --json stays valid JSON.
+  const stdoutWrite = process.stdout.write;
+  process.stdout.write = process.stderr.write.bind(
+    process.stderr
+  ) as typeof process.stdout.write;
+  let checks: Check[];
+  try {
+    checks = runDoctor(options);
+  } finally {
+    process.stdout.write = stdoutWrite;
+  }
   const failed = checks.some((check) => check.status === 'error');
   if (json) {
     process.stdout.write(`${JSON.stringify(checks, null, 2)}\n`);
