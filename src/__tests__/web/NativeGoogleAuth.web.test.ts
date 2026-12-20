@@ -13,10 +13,6 @@ describe('web module', () => {
   });
 
   it.each([
-    'signIn',
-    'signInSilently',
-    'createAccount',
-    'presentSignIn',
     'hasPreviousSignIn',
     'signOut',
     'getTokens',

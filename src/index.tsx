@@ -18,6 +18,7 @@ import type {
 } from './NativeGoogleAuth';
 import { GoogleAuthScopes } from './NativeGoogleAuth';
 import { GoogleAuthErrorCodes, createErrorResponse } from './errors';
+import { state as webState, type SignInListener } from './web/state';
 import type { WebConfigureParams } from './web/types';
 
 // Error handling wrapper
@@ -108,6 +109,7 @@ const withSignInOptions = <T,>(
 
 // Export types
 export type { WebConfigureParams, WebOptions } from './web/types';
+export type { SignInListener } from './web/state';
 export type {
   ConfigureParams,
   SignInOptions,
@@ -240,6 +242,22 @@ export const GoogleAuth = {
           nativeOptions
         ) as Promise<ExplicitSignInResponse>
     );
+  },
+
+  /**
+   * Web only: calls `listener` for each sign-in that no pending call waits
+   * for, such as a click on Google's button or a One Tap result that arrives
+   * after `signIn()` settled. Returns a function that removes the listener.
+   * Does nothing on iOS and Android, where every sign-in comes from a call.
+   */
+  addSignInListener: (listener: SignInListener): (() => void) => {
+    if (Platform.OS !== 'web') {
+      return () => {};
+    }
+    webState.listeners.add(listener);
+    return () => {
+      webState.listeners.delete(listener);
+    };
   },
 
   /**

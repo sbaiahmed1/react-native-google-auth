@@ -20,3 +20,10 @@ it('keeps the web options from the native module', async () => {
     webClientId: 'web.apps.googleusercontent.com',
   });
 });
+
+it('addSignInListener does nothing on native', () => {
+  const unsubscribe = GoogleAuth.addSignInListener(jest.fn());
+
+  expect(unsubscribe).toEqual(expect.any(Function));
+  expect(() => unsubscribe()).not.toThrow();
+});
