@@ -15,6 +15,7 @@
   <p>
     <img src="https://img.shields.io/badge/Android-Credential%20Manager-34A853?style=for-the-badge&logo=android&logoColor=white" alt="Android: Credential Manager" />
     <img src="https://img.shields.io/badge/iOS-Google%20Sign--In-4285F4?style=for-the-badge&logo=apple&logoColor=white" alt="iOS: Google Sign-In" />
+    <img src="https://img.shields.io/badge/Web-Google%20Identity%20Services-EA4335?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Web: Google Identity Services" />
     <img src="https://img.shields.io/badge/Expo-Config%20plugin-000020?style=for-the-badge&logo=expo&logoColor=white" alt="Expo config plugin" />
     <img src="https://img.shields.io/badge/TypeScript-Typed-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript types" />
   </p>
@@ -23,7 +24,7 @@
   </p>
 </div>
 
-Sign in with Google for React Native and Expo apps, on Android and iOS, with one TypeScript API.
+Sign in with Google for React Native and Expo apps, on Android, iOS and the web, with one TypeScript API.
 
 <p align="center">
   <img alt="The example app on iOS and Android: a Sign in with Google button, its theme and shape options, and the step-by-step sign-in methods" src="./.github/assets/hero.png" width="640" />
@@ -31,7 +32,7 @@ Sign in with Google for React Native and Expo apps, on Android and iOS, with one
 
 ## Features
 
-- **Google's current sign-in on each platform.** Credential Manager on Android and Google Sign-In on iOS, behind one API.
+- **Google's current sign-in on each platform.** Credential Manager on Android, Google Sign-In on iOS and Google Identity Services on the web, behind one API.
 - **Tokens for your backend and for Google APIs.** An ID token at sign-in, and access tokens for scopes such as Drive or Calendar.
 - **Every sign-in step, when you want it.** Restore a session when the app starts, offer the accounts on the device, or show the sign-in dialog.
 - **Nonce, domain restriction and revocation.** A nonce for Supabase and Firebase, a Google Workspace domain filter, sign-out and access revocation.
@@ -59,6 +60,7 @@ Requirements:
 - iOS 15.1+ with React Native 0.81. The library follows the minimum iOS version of your React Native version
 - On iOS, CocoaPods or [Swift Package Manager](https://sbaiahmed1.github.io/react-native-google-auth/docs/react-native-cli/#swift-package-manager) (tested with React Native 0.88)
 - Expo SDK 52+, in a development build (Expo Go isn't supported)
+- On the web, react-native-web, for example Expo for web, and your site's addresses in the web client. The [web page](https://sbaiahmed1.github.io/react-native-google-auth/docs/web/) has the setup
 
 The library needs client IDs from Google and a few native settings. The docs cover both: [create the client IDs](https://sbaiahmed1.github.io/react-native-google-auth/docs/client-ids/), then set up [Expo](https://sbaiahmed1.github.io/react-native-google-auth/docs/expo/) or [React Native CLI](https://sbaiahmed1.github.io/react-native-google-auth/docs/react-native-cli/).
 

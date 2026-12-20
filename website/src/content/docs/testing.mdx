@@ -71,3 +71,5 @@ it('signs in', async () => {
 Each method of the mock is a `jest.fn()`. If your Jest configuration sets `resetMocks: true`, Jest removes the default answers before every test, so set the answers you need in each test.
 
 The mock stays in place when Jest resets its module registry, with `jest.resetModules()` or `resetModules: true`.
+
+The mock replaces the native module of iOS and Android. A Jest project that resolves `.web` files first, as tests for react-native-web do, loads the web version of the library instead, which the mock doesn't replace.

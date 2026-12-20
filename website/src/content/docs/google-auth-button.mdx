@@ -3,7 +3,7 @@ title: GoogleAuthButton
 description: A Sign in with Google button that follows the branding guidelines of Google.
 group: Components
 order: 1
-platforms: ['iOS', 'Android']
+platforms: ['iOS', 'Android', 'Web']
 ---
 
 import PropsTable from '../../components/PropsTable.astro';
@@ -46,3 +46,21 @@ The button also takes the props of `Pressable`, such as `onPress` and `disabled`
 ## Size
 
 The button is 40 high on Android and 44 high on iOS, and as wide as its content. Pass a `style` to place it or to give it a width. In a narrow button, a long label is cut with an ellipsis.
+
+## On the web
+
+On the web, the button is Google's own "Sign in with Google" button, which Google draws once `configure()` has resolved. A click signs in by itself, so the button calls `onSignIn` or `onError` instead of `onPress`:
+
+```tsx
+<GoogleAuthButton
+  onPress={() => GoogleAuth.presentSignIn()}
+  onSignIn={(response) => setUser(response.data.user)}
+  onError={(error) => console.error(error)}
+/>
+```
+
+- `theme="dark"` draws Google's black button, and `neutral` draws the white one with an outline, because Google has no gray button.
+- `label` changes the text only when it is one of Google's texts: `'Sign in with Google'`, `'Sign up with Google'`, `'Continue with Google'` or `'Sign in'`. Any other label shows Google's own text in the language of `locale`.
+- When the browser has a Google session, Google can show the account's name and photo on the button.
+- `textStyle` has no effect, because Google draws the label.
+

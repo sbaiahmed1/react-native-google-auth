@@ -10,7 +10,7 @@ Google identifies your app by OAuth client IDs. You create them once in the [Goo
 ## Create the three clients
 
 1. Configure the OAuth consent screen if the project doesn't have one yet.
-1. Create a client of type **Web application**. Its client ID is your **web client ID**. Android uses it to sign in, and your backend uses it to verify ID tokens.
+1. Create a client of type **Web application**. Its client ID is your **web client ID**. Android and the web use it to sign in, and your backend uses it to verify ID tokens. For the web, also add your site's addresses under **Authorized JavaScript origins**, as the [web page](/react-native-google-auth/docs/web) says.
 1. Create a client of type **iOS** with the bundle identifier of your app. Its client ID is your **iOS client ID**.
 1. Create a client of type **Android** with the package name of your app and the SHA-1 fingerprint of the certificate that signs the app. You never pass this client ID to the library. Google uses it to recognize your app.
 
