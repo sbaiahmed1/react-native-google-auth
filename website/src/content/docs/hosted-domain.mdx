@@ -10,7 +10,10 @@ Pass `hostedDomain` to `configure()`, and every sign-in method accepts only acco
 ## Set the domain
 
 ```tsx
-await GoogleAuth.configure({ hostedDomain: 'yourcompany.com' });
+await GoogleAuth.configure({
+  webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com',
+  hostedDomain: 'yourcompany.com',
+});
 ```
 
 ## Accounts of another domain

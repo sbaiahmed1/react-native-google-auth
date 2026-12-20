@@ -20,9 +20,9 @@ const expired = await GoogleAuth.isTokenExpired();
 
 On iOS, the tokens include an access token. On Android, `accessToken` is `null` here, because signing in only returns an ID token. On the web, `accessToken` is `null` too. Use [`requestAuthorization()`](/react-native-google-auth/docs/google-apis) to get an access token on every platform.
 
-## Expired tokens on Android
+## Expired tokens on Android and the web
 
-On Android, `getTokens()` returns the saved ID token without checking whether it has expired. Call `isTokenExpired()` first, and `refreshTokens()` when it resolves `true`:
+On Android and the web, `getTokens()` returns the saved ID token without checking whether it has expired. Call `isTokenExpired()` first, and `refreshTokens()` when it resolves `true`:
 
 ```tsx
 if (await GoogleAuth.isTokenExpired()) {
@@ -31,7 +31,7 @@ if (await GoogleAuth.isTokenExpired()) {
 const { idToken } = await GoogleAuth.getTokens();
 ```
 
-`refreshTokens()` gets a new ID token from Google, and can show the account sheet to do so.
+`refreshTokens()` gets a new ID token from Google. It can show the account sheet on Android, and the One Tap prompt on the web.
 
 `isTokenExpired()` checks the access token on iOS, and the ID token on Android and the web.
 

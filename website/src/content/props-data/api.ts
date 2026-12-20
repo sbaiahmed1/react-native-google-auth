@@ -107,7 +107,8 @@ export const webOptions: PropRow[] = [
     name: 'autoSelect',
     type: 'boolean',
     default: 'false',
-    description: 'Signs in without a click when the browser has exactly one Google account that already approved the app.',
+    description:
+      'Signs in without a click when the browser has exactly one Google account that already approved the app. It applies to the setup that `configure()` does: `signIn()`, `signInSilently()` and `refreshTokens()` always sign in without a click when they can, and `createAccount()` never does.',
   },
   {
     name: 'context',
@@ -138,7 +139,7 @@ export const webOptions: PropRow[] = [
     type: 'boolean',
     default: 'false',
     description:
-      'Keeps the user and the ID token in `localStorage` until the token expires, so the session survives a reload. Any script on the page can read the stored token.',
+      'Keeps the user and the ID token in `localStorage`, and restores the session after a reload while the ID token is valid. Any script on the page can read the stored token.',
   },
   {
     name: 'promptTimeoutMs',
