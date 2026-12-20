@@ -1,0 +1,571 @@
+/**
+ * Checks an app's Google sign-in setup without running it: the client IDs,
+ * the iOS URL scheme, and the SHA-1 of the Android signing keys against
+ * google-services.json. It uses only Node's standard library.
+ */
+import { execFileSync } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+
+import {
+  CLIENT_ID_SUFFIX,
+  findExistingFile,
+  getUrlSchemeFromClientId,
+  readIosServicesFile,
+  readPlistString,
+  readWebClientIdFromServicesJson,
+} from './googleFiles';
+
+export type CheckStatus = 'ok' | 'warning' | 'error' | 'info';
+
+export interface Check {
+  status: CheckStatus;
+  platform: 'Android' | 'iOS' | 'General';
+  message: string;
+  /** What to do about it */
+  hint?: string;
+}
+
+export interface DoctorOptions {
+  projectRoot: string;
+  /** The Android application ID, when it can't be read from the project */
+  packageName?: string;
+  /** Extra keystore to read a SHA-1 from, such as the release keystore */
+  keystore?: string;
+  keystoreAlias?: string;
+  keystorePassword?: string;
+  /** An APK or AAB whose signing certificate to check */
+  apk?: string;
+  /** Runs keytool: replaced in tests */
+  runKeytool?: (args: string[]) => string;
+  homeDir?: string;
+}
+
+interface PluginOptions {
+  iosClientId?: string;
+  webClientId?: string;
+  androidBrowserClientId?: string;
+  googleServicesFile?: string;
+  iosGoogleServicesFile?: string;
+}
+
+interface AppConfig {
+  android?: { package?: string; googleServicesFile?: string };
+  ios?: { bundleIdentifier?: string; googleServicesFile?: string };
+  plugins?: unknown[];
+}
+
+interface SigningKey {
+  /** Where the SHA-1 comes from, for the report */
+  source: string;
+  sha1: string;
+}
+
+const PLUGIN_NAMES = [
+  'react-native-google-auth',
+  'react-native-google-auth/app.plugin.js',
+];
+
+const readJson = (filePath: string): any => {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return undefined;
+  }
+};
+
+const readText = (filePath: string): string | undefined => {
+  try {
+    return fs.readFileSync(filePath, 'utf8');
+  } catch {
+    return undefined;
+  }
+};
+
+/** The `expo` object of app.json, when the app has one. */
+const readAppConfig = (projectRoot: string): AppConfig | undefined => {
+  const json = readJson(path.join(projectRoot, 'app.json'));
+  return json?.expo ?? undefined;
+};
+
+/** Whether the plugin entry names this library, by package or by path. */
+const isOurPlugin = (name: unknown): boolean =>
+  typeof name === 'string' &&
+  (PLUGIN_NAMES.includes(name) || name.endsWith('/app.plugin.js'));
+
+const readPluginOptions = (
+  config: AppConfig | undefined
+): PluginOptions | undefined => {
+  for (const plugin of config?.plugins ?? []) {
+    if (isOurPlugin(plugin)) {
+      return {};
+    }
+    if (Array.isArray(plugin) && isOurPlugin(plugin[0])) {
+      return (plugin[1] as PluginOptions | undefined) ?? {};
+    }
+  }
+  return undefined;
+};
+
+/** applicationId from android/app/build.gradle or build.gradle.kts. */
+const readApplicationId = (projectRoot: string): string | undefined => {
+  for (const file of ['build.gradle', 'build.gradle.kts']) {
+    const contents = readText(path.join(projectRoot, 'android', 'app', file));
+    const match = contents?.match(/applicationId\s*=?\s*["']([^"']+)["']/);
+    if (match) {
+      return match[1];
+    }
+  }
+  return undefined;
+};
+
+/** The app folder of the iOS project: the one holding Info.plist. */
+const findIosInfoPlist = (projectRoot: string): string | undefined => {
+  const iosDir = path.join(projectRoot, 'ios');
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(iosDir);
+  } catch {
+    return undefined;
+  }
+  for (const entry of entries.sort()) {
+    if (entry === 'Pods' || entry.endsWith('Tests')) {
+      continue;
+    }
+    const candidate = path.join(iosDir, entry, 'Info.plist');
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+};
+
+const findIosServicesFile = (
+  projectRoot: string,
+  candidates: (string | undefined)[]
+): string | undefined => {
+  const found = findExistingFile(projectRoot, candidates);
+  if (found) {
+    return found;
+  }
+  const infoPlist = findIosInfoPlist(projectRoot);
+  return infoPlist
+    ? findExistingFile(path.dirname(infoPlist), ['GoogleService-Info.plist'])
+    : undefined;
+};
+
+const defaultKeytool = (args: string[]): string =>
+  execFileSync('keytool', args, {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+/** The SHA-1 lines of keytool's output, as lowercase hex without colons. */
+export const parseSha1 = (output: string): string[] =>
+  Array.from(output.matchAll(/SHA-?1:\s*([0-9A-Fa-f:]{59})/g), (match) =>
+    match[1]!.replace(/:/g, '').toLowerCase()
+  );
+
+/** AA:BB:… as Google Cloud shows it. */
+export const formatSha1 = (hex: string): string =>
+  hex.toUpperCase().match(/.{2}/g)!.join(':');
+
+/** The certificate hashes of the Android OAuth clients for a package. */
+const readAndroidClients = (
+  servicesJson: any,
+  packageName: string | undefined
+): { packageListed: boolean; hashes: string[] } => {
+  const clients: any[] = Array.isArray(servicesJson?.client)
+    ? servicesJson.client
+    : [];
+  const matching = clients.filter(
+    (client) =>
+      client?.client_info?.android_client_info?.package_name === packageName
+  );
+  const hashes = matching.flatMap((client) =>
+    (Array.isArray(client?.oauth_client) ? client.oauth_client : [])
+      .filter(
+        (oauth: any) =>
+          oauth?.client_type === 1 && oauth?.android_info?.certificate_hash
+      )
+      .map((oauth: any) =>
+        String(oauth.android_info.certificate_hash)
+          .replace(/:/g, '')
+          .toLowerCase()
+      )
+  );
+  return { packageListed: matching.length > 0, hashes };
+};
+
+/** The number before the first dash: the Google Cloud project number. */
+const projectNumber = (clientId: string) => clientId.split('-')[0];
+
+const checkClientIdFormat = (
+  checks: Check[],
+  platform: Check['platform'],
+  name: string,
+  clientId: string
+) => {
+  if (!clientId.endsWith(CLIENT_ID_SUFFIX)) {
+    checks.push({
+      status: 'error',
+      platform,
+      message: `${name} "${clientId}" doesn't end with ${CLIENT_ID_SUFFIX}.`,
+      hint: 'Copy the whole client ID from the Credentials page of the Google Cloud console.',
+    });
+  }
+};
+
+/** A path for the report: relative to the project, or from the home folder. */
+const displayPath = (file: string, projectRoot: string, homeDir: string) => {
+  const relative = path.relative(projectRoot, file);
+  if (!relative.startsWith('..')) {
+    return relative;
+  }
+  const fromHome = path.relative(homeDir, file);
+  return fromHome.startsWith('..') ? file : path.join('~', fromHome);
+};
+
+const readSigningKeys = (
+  checks: Check[],
+  options: DoctorOptions
+): SigningKey[] => {
+  const runKeytool = options.runKeytool ?? defaultKeytool;
+  const keys: SigningKey[] = [];
+  const homeDir = options.homeDir ?? os.homedir();
+
+  const keystores: { file: string; alias: string; password: string }[] = [];
+  const projectDebug = path.join(
+    options.projectRoot,
+    'android',
+    'app',
+    'debug.keystore'
+  );
+  const userDebug = path.join(homeDir, '.android', 'debug.keystore');
+  // React Native and Expo projects sign debug builds with their own keystore
+  const debugKeystore = fs.existsSync(projectDebug)
+    ? projectDebug
+    : fs.existsSync(userDebug)
+      ? userDebug
+      : undefined;
+  if (debugKeystore) {
+    keystores.push({
+      file: debugKeystore,
+      alias: 'androiddebugkey',
+      password: 'android',
+    });
+  }
+  if (options.keystore) {
+    keystores.push({
+      file: path.resolve(options.projectRoot, options.keystore),
+      alias: options.keystoreAlias ?? '',
+      password: options.keystorePassword ?? '',
+    });
+  }
+
+  for (const keystore of keystores) {
+    const args = ['-list', '-v', '-keystore', keystore.file];
+    if (keystore.alias) {
+      args.push('-alias', keystore.alias);
+    }
+    if (keystore.password) {
+      args.push('-storepass', keystore.password);
+    }
+    try {
+      for (const sha1 of parseSha1(runKeytool(args))) {
+        keys.push({
+          source: displayPath(keystore.file, options.projectRoot, homeDir),
+          sha1,
+        });
+      }
+    } catch (error) {
+      checks.push({
+        status: 'warning',
+        platform: 'Android',
+        message: `Couldn't read the SHA-1 of ${keystore.file}.`,
+        hint:
+          (error as { code?: string }).code === 'ENOENT'
+            ? 'Install a JDK so that keytool is on your PATH.'
+            : 'Check the alias and the password (--alias, --storepass).',
+      });
+    }
+  }
+
+  if (options.apk) {
+    const apk = path.resolve(options.projectRoot, options.apk);
+    try {
+      for (const sha1 of parseSha1(
+        runKeytool(['-printcert', '-jarfile', apk])
+      )) {
+        keys.push({
+          source: displayPath(apk, options.projectRoot, homeDir),
+          sha1,
+        });
+      }
+    } catch {
+      checks.push({
+        status: 'warning',
+        platform: 'Android',
+        message: `Couldn't read the signing certificate of ${apk}.`,
+        hint: 'Pass a signed APK or AAB.',
+      });
+    }
+  }
+  return keys;
+};
+
+const checkAndroid = (
+  checks: Check[],
+  options: DoctorOptions,
+  config: AppConfig | undefined,
+  plugin: PluginOptions | undefined
+) => {
+  const { projectRoot } = options;
+  const packageName =
+    options.packageName ??
+    config?.android?.package ??
+    readApplicationId(projectRoot);
+  if (packageName) {
+    checks.push({
+      status: 'ok',
+      platform: 'Android',
+      message: `Package name: ${packageName}.`,
+    });
+  } else {
+    checks.push({
+      status: 'warning',
+      platform: 'Android',
+      message: "Couldn't find the package name of the app.",
+      hint: 'Pass it with --package, or set expo.android.package in app.json.',
+    });
+  }
+
+  const servicesFile = findExistingFile(projectRoot, [
+    plugin?.googleServicesFile,
+    config?.android?.googleServicesFile,
+    'google-services.json',
+    'android/app/google-services.json',
+  ]);
+  const servicesJson = servicesFile ? readJson(servicesFile) : undefined;
+  if (servicesFile && !servicesJson) {
+    checks.push({
+      status: 'error',
+      platform: 'Android',
+      message: `${path.relative(projectRoot, servicesFile)} isn't valid JSON.`,
+      hint: 'Download it again from the Firebase console.',
+    });
+  }
+
+  // The web client ID: the server client ID of Credential Manager
+  const stringsXml = readText(
+    path.join(projectRoot, 'android/app/src/main/res/values/strings.xml')
+  );
+  const webClientId =
+    plugin?.webClientId ??
+    (servicesFile
+      ? readWebClientIdFromServicesJson(servicesFile, packageName)
+      : undefined) ??
+    stringsXml?.match(
+      /<string name="(?:google_auth_web_client_id|default_web_client_id)"[^>]*>([^<]+)<\/string>/
+    )?.[1];
+  if (webClientId) {
+    checks.push({
+      status: 'ok',
+      platform: 'Android',
+      message: `Web client ID: ${webClientId}.`,
+    });
+    checkClientIdFormat(checks, 'Android', 'The web client ID', webClientId);
+  } else {
+    checks.push({
+      status: 'warning',
+      platform: 'Android',
+      message: 'No web client ID found in the project.',
+      hint: 'Android signs in with the client ID of a "Web application" OAuth client. Pass webClientId to configure() or to the config plugin.',
+    });
+  }
+
+  const keys = readSigningKeys(checks, options);
+  if (keys.length === 0) {
+    checks.push({
+      status: 'warning',
+      platform: 'Android',
+      message: 'No signing key found to check.',
+      hint: 'Pass --keystore or --apk to check a release key.',
+    });
+    return;
+  }
+
+  const registered = servicesJson
+    ? readAndroidClients(servicesJson, packageName)
+    : undefined;
+  if (registered && packageName && !registered.packageListed) {
+    checks.push({
+      status: 'error',
+      platform: 'Android',
+      message: `google-services.json has no app with the package name ${packageName}.`,
+      hint: 'Add an Android app with this package name in the Firebase console, then download google-services.json again.',
+    });
+  }
+
+  for (const key of keys) {
+    const sha1 = formatSha1(key.sha1);
+    if (!registered || registered.hashes.length === 0) {
+      // The Android OAuth client may live in Google Cloud only, where this
+      // tool can't look
+      checks.push({
+        status: 'info',
+        platform: 'Android',
+        message: `SHA-1 of ${key.source}: ${sha1}.`,
+        hint: `Register it on an Android OAuth client for ${packageName ?? 'your package'} in the Google Cloud console. Without it, sign-in fails with DEVELOPER_ERROR.`,
+      });
+    } else if (registered.hashes.includes(key.sha1)) {
+      checks.push({
+        status: 'ok',
+        platform: 'Android',
+        message: `SHA-1 of ${key.source} is registered: ${sha1}.`,
+      });
+    } else {
+      checks.push({
+        status: 'error',
+        platform: 'Android',
+        message: `SHA-1 of ${key.source} isn't in google-services.json: ${sha1}.`,
+        hint: `Add it to the Android app ${packageName ?? ''} in the Firebase console, or to its Android OAuth client in the Google Cloud console. Without it, sign-in fails with DEVELOPER_ERROR.`,
+      });
+    }
+  }
+
+  checks.push({
+    status: 'info',
+    platform: 'Android',
+    message:
+      "Builds from Google Play are signed with Google's app signing key.",
+    hint: 'Register the SHA-1 shown under "App signing" in the Play Console too.',
+  });
+};
+
+const checkIos = (
+  checks: Check[],
+  options: DoctorOptions,
+  config: AppConfig | undefined,
+  plugin: PluginOptions | undefined
+) => {
+  const { projectRoot } = options;
+  const infoPlistFile = findIosInfoPlist(projectRoot);
+  const infoPlist = infoPlistFile ? readText(infoPlistFile) : undefined;
+  const servicesFile = findIosServicesFile(projectRoot, [
+    plugin?.iosGoogleServicesFile,
+    config?.ios?.googleServicesFile,
+    'GoogleService-Info.plist',
+  ]);
+  const services = servicesFile ? readIosServicesFile(servicesFile) : {};
+
+  const iosClientId =
+    plugin?.iosClientId ??
+    (infoPlist ? readPlistString(infoPlist, 'GIDClientID') : undefined) ??
+    services.clientId;
+  if (!iosClientId) {
+    if (infoPlist || config?.ios || plugin) {
+      checks.push({
+        status: 'error',
+        platform: 'iOS',
+        message: 'No iOS client ID found.',
+        hint: 'Add GoogleService-Info.plist, set GIDClientID in Info.plist, or pass iosClientId to the config plugin.',
+      });
+    }
+    return;
+  }
+  checks.push({
+    status: 'ok',
+    platform: 'iOS',
+    message: `iOS client ID: ${iosClientId}.`,
+  });
+  checkClientIdFormat(checks, 'iOS', 'The iOS client ID', iosClientId);
+
+  const bundleId = config?.ios?.bundleIdentifier;
+  const servicesBundleId = servicesFile
+    ? readPlistString(readText(servicesFile) ?? '', 'BUNDLE_ID')
+    : undefined;
+  if (bundleId && servicesBundleId && bundleId !== servicesBundleId) {
+    checks.push({
+      status: 'error',
+      platform: 'iOS',
+      message: `GoogleService-Info.plist is for ${servicesBundleId}, but the app is ${bundleId}.`,
+      hint: 'Download the file of this app from the Firebase console.',
+    });
+  }
+
+  const scheme =
+    (!plugin?.iosClientId && services.reversedClientId) ||
+    getUrlSchemeFromClientId(iosClientId);
+  if (infoPlist) {
+    if (infoPlist.includes(`<string>${scheme}</string>`)) {
+      checks.push({
+        status: 'ok',
+        platform: 'iOS',
+        message: `Info.plist registers the URL scheme ${scheme}.`,
+      });
+    } else if (plugin) {
+      checks.push({
+        status: 'warning',
+        platform: 'iOS',
+        message: `Info.plist doesn't register the URL scheme ${scheme} yet.`,
+        hint: 'Run npx expo prebuild: the config plugin adds it.',
+      });
+    } else {
+      checks.push({
+        status: 'error',
+        platform: 'iOS',
+        message: `Info.plist doesn't register the URL scheme ${scheme}.`,
+        hint: "Add it to CFBundleURLTypes. Without it, the sign-in screen can't return to the app.",
+      });
+    }
+  } else if (plugin) {
+    checks.push({
+      status: 'ok',
+      platform: 'iOS',
+      message: `The config plugin registers the URL scheme ${scheme} at prebuild.`,
+    });
+  }
+};
+
+const checkClientIdPair = (checks: Check[], checksSoFar: Check[]) => {
+  const find = (prefix: string) =>
+    checksSoFar
+      .find((check) => check.message.startsWith(prefix))
+      ?.message.slice(prefix.length)
+      .replace(/\.$/, '');
+  const web = find('Web client ID: ');
+  const ios = find('iOS client ID: ');
+  if (!web || !ios) {
+    return;
+  }
+  if (web === ios) {
+    checks.push({
+      status: 'error',
+      platform: 'General',
+      message: 'The web client ID and the iOS client ID are the same.',
+      hint: 'webClientId must be the client ID of a "Web application" OAuth client, not of the iOS one.',
+    });
+  } else if (projectNumber(web) !== projectNumber(ios)) {
+    checks.push({
+      status: 'warning',
+      platform: 'General',
+      message:
+        'The web client ID and the iOS client ID come from different Google Cloud projects.',
+      hint: 'Create both in the same project, or the ID tokens may not verify on your server.',
+    });
+  }
+};
+
+/** Runs every check and returns them in report order. */
+export const runDoctor = (options: DoctorOptions): Check[] => {
+  const config = readAppConfig(options.projectRoot);
+  const plugin = readPluginOptions(config);
+  const checks: Check[] = [];
+
+  checkAndroid(checks, options, config, plugin);
+  checkIos(checks, options, config, plugin);
+  checkClientIdPair(checks, checks);
+  return checks;
+};

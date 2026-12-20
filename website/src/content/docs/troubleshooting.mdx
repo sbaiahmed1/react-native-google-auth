@@ -7,6 +7,32 @@ order: 3
 
 Find the problem you see below. If it isn't here, [open an issue](https://github.com/sbaiahmed1/react-native-google-auth/issues/new) with the versions of the library, React Native and the operating system.
 
+## Check your setup
+
+Run the doctor in the folder of your app. It reads the project and Google's setup files, and lists what's missing:
+
+```sh
+npx react-native-google-auth doctor
+```
+
+It checks these points:
+
+- The package name of the Android app, and its web client ID.
+- The SHA-1 of the debug keystore, against the Android clients in `google-services.json`.
+- The iOS client ID, and the URL scheme in `Info.plist`.
+- Whether the web and iOS client IDs come from the same Google Cloud project.
+
+When `google-services.json` doesn't list your Android clients, the doctor prints the SHA-1 to register in the Google Cloud console instead.
+
+To check a release build too, pass its keystore or a signed APK:
+
+```sh
+npx react-native-google-auth doctor --keystore android/app/release.keystore --alias upload --storepass "$STORE_PASSWORD"
+npx react-native-google-auth doctor --apk android/app/build/outputs/apk/release/app-release.apk
+```
+
+The doctor exits with code 1 when it finds an error, so you can run it in CI. Pass `--json` to read the results from a script.
+
 ## Sign-in
 
 ### The sign-in rejects with DEVELOPER_ERROR on Android
@@ -16,6 +42,8 @@ Google doesn't recognize the app. Check these points:
 - The client ID you configured is the **web** client ID, not the Android one.
 - An Android client exists with the package name of your app.
 - That Android client has the SHA-1 fingerprint of the certificate that signed this build. A debug build, a release build and a Google Play build are signed with different certificates.
+
+`npx react-native-google-auth doctor` prints the SHA-1 of your keystores and checks them against `google-services.json`.
 
 ### The sign-in fails on a device without Google Play services
 
