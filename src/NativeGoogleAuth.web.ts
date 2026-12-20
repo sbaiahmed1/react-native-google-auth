@@ -6,7 +6,7 @@
  * Sign-in on the web is built on Google Identity Services. The methods it
  * doesn't cover yet reject with NOT_IMPLEMENTED.
  */
-import type { Spec } from './NativeGoogleAuth';
+import type { SignInResponse, Spec } from './NativeGoogleAuth';
 import { createErrorResponse, GoogleAuthErrorCodes } from './errors';
 import { handleCredential } from './web/credentials';
 import { notImplemented } from './web/errors';
@@ -16,9 +16,11 @@ import { loadGsi } from './web/loadGsi';
 import { runPrompt, type PromptResult } from './web/prompt';
 import { state } from './web/state';
 import {
+  forgetSession,
   forgetSignIn,
   getRememberedUserId,
   hasRememberedSignIn,
+  loadSession,
 } from './web/storage';
 import type { WebConfigureParams } from './web/types';
 
@@ -92,6 +94,13 @@ const configure = async (params: WebConfigureParams): Promise<void> => {
     use_fedcm_for_button: web.useFedcmForButton,
   } satisfies IdConfiguration);
   state.config = params;
+  if (web.persistSession) {
+    // A session from before the reload, if its ID token is still valid
+    state.lastCredential ??= loadSession();
+  } else {
+    // The app turned the option off: drop what an earlier version stored
+    forgetSession();
+  }
   // Google Identity Services resets its configuration on each call, so this
   // runs once per configure()
   initialize();
@@ -101,10 +110,27 @@ state.onCredential = handleCredential;
 
 const NO_CREDENTIAL = { type: 'noSavedCredentialFound', data: null } as const;
 
+/** The current session as a sign-in response, if its ID token is valid. */
+const validSession = (): SignInResponse | null => {
+  const credential = state.lastCredential;
+  if (!credential || Date.now() >= credential.expiresAt) {
+    return null;
+  }
+  return {
+    type: 'success',
+    data: {
+      idToken: credential.idToken,
+      accessToken: null,
+      user: credential.user,
+    },
+  };
+};
+
 /**
- * Shows One Tap only when someone signed in on this browser before. The
- * configuration and in-progress checks come first, so an unconfigured or busy
- * module reports that rather than "no saved credential".
+ * Returns a valid session, or shows One Tap only when someone signed in on
+ * this browser before. The configuration and in-progress checks come first,
+ * so an unconfigured or busy module reports that rather than "no saved
+ * credential".
  */
 const silentPrompt = (nonce?: string): Promise<PromptResult> => {
   try {
@@ -119,6 +145,10 @@ const silentPrompt = (nonce?: string): Promise<PromptResult> => {
         'A sign-in is already in progress'
       )
     );
+  }
+  const session = nonce ? null : validSession();
+  if (session) {
+    return Promise.resolve(session);
   }
   if (!hasRememberedSignIn()) {
     return Promise.resolve(NO_CREDENTIAL);
@@ -163,6 +193,12 @@ const GoogleAuthWeb: Spec = {
         'signIn',
         "credentialManagerMode: 'interactive' is not available on the web: Google's account picker opens only from a click on Google's own button"
       );
+    }
+    // Restore the session when its ID token is still valid, as on native. A
+    // nonce needs a new ID token.
+    const session = options.nonce ? null : validSession();
+    if (session) {
+      return Promise.resolve(session);
     }
     return mode === 'silent'
       ? silentPrompt(options.nonce)
