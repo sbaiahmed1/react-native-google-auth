@@ -29,7 +29,8 @@ export type GoogleAuthNativeMethod =
   | 'isTokenExpired'
   | 'requestAuthorization'
   | 'getCurrentUser'
-  | 'checkPlayServices';
+  | 'checkPlayServices'
+  | 'enableAppCheck';
 
 /**
  * The part of a `jest.fn()` that tests use to set answers and read calls.

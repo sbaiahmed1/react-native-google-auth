@@ -7,6 +7,7 @@ import {
   createRunOncePlugin,
   withAndroidManifest,
   withDangerousMod,
+  withEntitlementsPlist,
   withInfoPlist,
   withStringsXml,
 } from 'expo/config-plugins';
@@ -89,6 +90,11 @@ export type Options = {
   googleServicesFile?: string;
   /** Path to GoogleService-Info.plist, relative to the project root. */
   iosGoogleServicesFile?: string;
+  /**
+   * Adds the App Attest capability, in its production environment, which
+   * `GoogleAuth.enableAppCheck()` needs on iOS.
+   */
+  iosAppCheck?: boolean;
 };
 
 type ResolvedConfig = {
@@ -612,6 +618,34 @@ export const withGoogleUrlScheme: ConfigPlugin<Options> = (config, options) => {
   });
 };
 
+/** The entitlement of the App Attest capability. */
+export const APP_ATTEST_ENTITLEMENT =
+  'com.apple.developer.devicecheck.appattest-environment';
+
+/**
+ * Sets the App Attest environment to production: App Check doesn't accept
+ * tokens from the App Attest sandbox. Without the option, the entitlements are
+ * left as they are.
+ */
+export const updateAppAttestEntitlement = <T extends Record<string, any>>(
+  entitlements: T,
+  enabled: boolean | undefined
+): T => {
+  if (!enabled) {
+    return entitlements;
+  }
+  return { ...entitlements, [APP_ATTEST_ENTITLEMENT]: 'production' };
+};
+
+const withAppAttest: ConfigPlugin<Options> = (config, options) =>
+  withEntitlementsPlist(config, (iosConfig) => {
+    iosConfig.modResults = updateAppAttestEntitlement(
+      iosConfig.modResults,
+      options.iosAppCheck
+    );
+    return iosConfig;
+  });
+
 /**
  * Config plugin for react-native-google-auth.
  *
@@ -626,6 +660,9 @@ const withGoogleAuth: ConfigPlugin<Options | void> = (config, props) => {
 
   config = withGoogleAuthIOS(config, options);
   config = withGoogleSignInModularHeaders(config);
+  if (options.iosAppCheck) {
+    config = withAppAttest(config, options);
+  }
   config = withGoogleAuthAndroidStrings(config, options);
   config = withGoogleAuthAndroidManifest(config, options);
   config = withGoogleServicesJsonCopy(config, options);

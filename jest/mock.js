@@ -78,6 +78,7 @@ const mockGoogleAuthNativeModule = (global[MOCK_KEY] ??= {
   requestAuthorization: resolves(mockAuthorizationResponse),
   getCurrentUser: resolves(mockUser),
   checkPlayServices: resolves(mockPlayServicesInfo),
+  enableAppCheck: resolvesNothing(),
 });
 
 module.exports = {

@@ -373,6 +373,11 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     return options.getString("nonce")?.takeIf { it.isNotEmpty() }
   }
 
+  /** App Check of GoogleSignIn exists on iOS only: nothing to set up here. */
+  override fun enableAppCheck(params: ReadableMap, promise: Promise) {
+    promise.resolve(null)
+  }
+
   override fun hasPreviousSignIn(promise: Promise) {
     try {
       promise.resolve(securePrefs.getBoolean(PREF_IS_SIGNED_IN, false))

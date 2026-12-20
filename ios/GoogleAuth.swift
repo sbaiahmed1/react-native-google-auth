@@ -185,6 +185,28 @@ class GoogleAuth: NSObject {
         presentInteractiveSignIn(nonce: GoogleAuth.nonce(from: options), loginHint: GoogleAuth.loginHint(from: options), resolve: resolve, reject: reject)
     }
 
+    /// Turns on App Check for Google's sign-in endpoints: App Attest, or the
+    /// debug provider when an API key is given. GoogleSignIn creates the App
+    /// Attest key now, so that sign-ins later don't wait for it.
+    @objc
+    func enableAppCheck(_ params: [String: Any], resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
+        let apiKey = (params["debugProviderApiKey"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        DispatchQueue.main.async {
+            let completion: (Error?) -> Void = { error in
+                if let error = error {
+                    reject("APP_CHECK_ERROR", "App Check could not be set up: \(error.localizedDescription)", error)
+                } else {
+                    resolve(nil)
+                }
+            }
+            if let apiKey = apiKey {
+                GIDSignIn.sharedInstance.configureDebugProvider(withAPIKey: apiKey, completion: completion)
+            } else {
+                GIDSignIn.sharedInstance.configure(completion: completion)
+            }
+        }
+    }
+
     @objc
     func hasPreviousSignIn(_ resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         resolve(GIDSignIn.sharedInstance.hasPreviousSignIn())

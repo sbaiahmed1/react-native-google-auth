@@ -15,6 +15,7 @@ import type {
   RequestAuthorizationParams,
   AuthorizationResponse,
   AuthorizationResult,
+  AppCheckParams,
 } from './NativeGoogleAuth';
 import { GoogleAuthScopes } from './NativeGoogleAuth';
 import { GoogleAuthErrorCodes, createErrorResponse } from './errors';
@@ -136,6 +137,7 @@ export type {
   RequestAuthorizationParams,
   AuthorizationResponse,
   AuthorizationResult,
+  AppCheckParams,
 };
 
 // Export error types and utilities
@@ -400,6 +402,31 @@ export const GoogleAuth = {
    */
   checkPlayServices: (showErrorDialog?: boolean): Promise<PlayServicesInfo> => {
     return NativeGoogleAuth.checkPlayServices(showErrorDialog);
+  },
+
+  /**
+   * iOS only: turns on App Check, so that Google's sign-in endpoints accept
+   * only requests from your genuine app. Call it once at startup, before the
+   * first sign-in. Without `debugProviderApiKey` it uses App Attest, which
+   * needs the App Attest capability. Resolves without doing anything on
+   * Android and the web.
+   */
+  enableAppCheck: (params: AppCheckParams = {}): Promise<void> => {
+    const apiKey = params?.debugProviderApiKey;
+    if (
+      apiKey !== undefined &&
+      (typeof apiKey !== 'string' || apiKey.trim().length === 0)
+    ) {
+      return Promise.reject(
+        createErrorResponse(
+          GoogleAuthErrorCodes.INVALID_CONFIG,
+          'debugProviderApiKey must be a non-empty string'
+        )
+      );
+    }
+    return NativeGoogleAuth.enableAppCheck(
+      apiKey === undefined ? {} : { debugProviderApiKey: apiKey }
+    );
   },
 };
 

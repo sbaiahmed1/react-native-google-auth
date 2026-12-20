@@ -196,6 +196,15 @@ export interface SignInOptions {
   loginHint?: string;
 }
 
+export interface AppCheckParams {
+  /**
+   * The iOS API key of your Google Cloud project. With it, App Check uses its
+   * debug provider, for simulators and CI. Leave it out in release builds,
+   * which then use App Attest.
+   */
+  debugProviderApiKey?: string;
+}
+
 export interface User {
   /**
    * Google's stable, unique identifier for the account (the `sub` claim of
@@ -356,6 +365,9 @@ export interface Spec extends TurboModule {
 
   // Utility methods
   checkPlayServices(showErrorDialog?: boolean): Promise<PlayServicesInfo>;
+
+  // App Check for Google's sign-in endpoints (iOS)
+  enableAppCheck(params: AppCheckParams): Promise<void>;
 
   // Legacy method for testing
 }

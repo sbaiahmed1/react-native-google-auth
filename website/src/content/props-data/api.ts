@@ -310,6 +310,14 @@ export const pluginOptions: PropRow[] = [
     default: "'./GoogleService-Info.plist'",
     description: 'Sets the path of `GoogleService-Info.plist`, from the project root.',
   },
+  {
+    name: 'iosAppCheck',
+    type: 'boolean',
+    default: 'false',
+    platform: ['iOS'],
+    description:
+      'Adds the App Attest capability, set to its production environment, which App Check needs on iOS.',
+  },
 ];
 
 export const methodRows: FactRow[] = [
@@ -345,6 +353,12 @@ export const methodRows: FactRow[] = [
     label: '`checkPlayServices(showErrorDialog?)`',
     cells: [
       "Resolves `{ isAvailable, status }` on Android, and can show Google's dialog to fix the problem. Resolves `{ isAvailable: true }` on iOS.",
+    ],
+  },
+  {
+    label: '`enableAppCheck(params?)`',
+    cells: [
+      'Turns on App Check on iOS, so that Google accepts sign-ins only from your own app on a real device. Does nothing on Android and the web.',
     ],
   },
 ];
@@ -425,6 +439,7 @@ export const errorRows: FactRow[] = [
       "Means that `revokeAccess()` failed. Usually Google didn't revoke the access and the user is still signed in. On Android, it can also mean that Google revoked the access but the saved session couldn't be removed, and the message says so.",
     ],
   },
+  { label: '`APP_CHECK_ERROR`', cells: ["Means that `enableAppCheck()` couldn't set up App Check on iOS."] },
   { label: '`NO_ACTIVITY`', cells: ["Means that the app isn't in the foreground on Android."] },
   { label: '`NO_VIEW_CONTROLLER`', cells: ['Means that no screen is available to show the dialog on iOS.'] },
   { label: '`NO_BROWSER`', cells: ['Means that no browser could open the sign-in page, on an Android device without Google Play services.'] },

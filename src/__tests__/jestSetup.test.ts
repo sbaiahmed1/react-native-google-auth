@@ -37,6 +37,7 @@ const NATIVE_METHODS: Record<SpecMethod, true> = {
   requestAuthorization: true,
   getCurrentUser: true,
   checkPlayServices: true,
+  enableAppCheck: true,
 };
 
 describe('jest setup', () => {

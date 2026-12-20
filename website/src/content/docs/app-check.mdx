@@ -1,0 +1,57 @@
+---
+title: App Check on iOS
+description: Make Google accept sign-ins only from your own iOS app on a real device, with App Attest.
+group: Guides
+order: 9
+---
+
+With App Check, Google accepts a sign-in only when it comes from your own app on a real device. It uses Apple's App Attest. It exists on iOS only: `enableAppCheck()` does nothing on Android and the web.
+
+## Set up the project
+
+1. Use a Firebase project: your app's, or a new one created from your Google Cloud project.
+2. Add your iOS app to it, then register the app with App Check, using the App Attest provider.
+3. On the **OAuth clients** page of App Check, link every OAuth client to an app.
+4. In the Google Cloud console, edit your iOS OAuth client and turn on **Protect your OAuth client from abuse with Firebase App Check**.
+5. Add the App Attest capability to the app, and set its environment to `production`, because App Check doesn't accept tokens from the App Attest sandbox.
+
+With Expo, the config plugin adds the capability:
+
+```json title="app.json"
+{
+  "expo": {
+    "plugins": [["react-native-google-auth", { "iosAppCheck": true }]]
+  }
+}
+```
+
+In a React Native CLI app, add the capability in Xcode, then set `com.apple.developer.devicecheck.appattest-environment` to `production` in the app's `.entitlements` file.
+
+## Turn it on
+
+Call `enableAppCheck()` once at startup, before the first sign-in. Google prepares the App Attest key then, so that sign-ins don't wait for it later:
+
+```tsx
+await GoogleAuth.configure({ webClientId });
+await GoogleAuth.enableAppCheck();
+```
+
+It rejects with `APP_CHECK_ERROR` when GoogleSignIn can't set up App Check.
+
+## Simulators and CI
+
+App Attest doesn't run in the iOS Simulator. There, pass the iOS API key of your Google Cloud project, and App Check uses its debug provider:
+
+```tsx
+await GoogleAuth.enableAppCheck(
+  __DEV__ ? { debugProviderApiKey: IOS_API_KEY } : {}
+);
+```
+
+The first sign-in prints a debug token in the Xcode console. Register it under **Manage debug tokens** in the App Check section of the Firebase console. Keep the token private, because it lets any device sign in as your app.
+
+## Turn on enforcement
+
+Until you enforce it, Google only counts the requests that pass App Check, and still accepts the others. When the counts on your OAuth client show that your app's requests pass, open App Check in the Firebase console, expand **Google Identity for iOS**, and select **Enforce**. It takes up to 15 minutes to apply.
+
+Google's [App Check guide](https://developers.google.com/identity/sign-in/ios/appcheck/get-started) has the full setup.
