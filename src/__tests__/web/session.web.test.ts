@@ -166,6 +166,18 @@ describe('refreshTokens on the web', () => {
     );
   });
 
+  it('tells the listeners about another account after a reload', async () => {
+    localStorage.setItem(STORAGE_KEY, '1001');
+    const listener = jest.fn();
+    webState.listeners.add(listener);
+
+    const switched = GoogleAuthWeb.refreshTokens();
+    gsi.callback()({ credential: idToken({ sub: '2002' }) });
+    await switched;
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects TOKEN_REFRESH_FAILED when One Tap returns nothing', async () => {
     await signIn();
     const refreshed = GoogleAuthWeb.refreshTokens();
