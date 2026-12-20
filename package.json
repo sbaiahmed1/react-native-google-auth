@@ -18,9 +18,7 @@
     "./app.plugin.js": "./app.plugin.js",
     "./package.json": "./package.json"
   },
-  "bin": {
-    "react-native-google-auth": "plugin/build/doctor-cli.js"
-  },
+  "bin": "plugin/build/doctor-cli.js",
   "files": [
     "Package.swift",
     "spm-headers",

@@ -17446,6 +17446,8 @@ __metadata:
   peerDependenciesMeta:
     expo:
       optional: true
+  bin:
+    react-native-google-auth: plugin/build/doctor-cli.js
   languageName: unknown
   linkType: soft
 
