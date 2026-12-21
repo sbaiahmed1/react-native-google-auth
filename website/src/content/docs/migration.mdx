@@ -5,7 +5,7 @@ group: Reference
 order: 4
 ---
 
-Version 2 changes four things that can affect your app.
+Version 2 changes these things, which can affect your app.
 
 ## user.id on Android
 
@@ -20,12 +20,31 @@ The library now uses Google Sign-In 9 or later on iOS. A React Native CLI projec
 ## Results and errors
 
 - A cancelled sign-in and a missing credential now have `data: null`.
-- A wrong OAuth setup on Android rejects with `DEVELOPER_ERROR`.
+- A wrong OAuth setup on Android rejects with `DEVELOPER_ERROR`. It used to resolve with the type `configuration_error`, which the types didn't declare.
 - `configure()` rejects on iOS when the configuration isn't valid. It used to resolve.
+- With `credentialManagerMode: 'silent'` on Android, `signIn()` resolves `noSavedCredentialFound` when nobody has signed in yet. It used to reject.
+- With `credentialManagerMode: 'silent'` on Android, dismissing the account sheet resolves `cancelled`. It used to reject with `SIGN_IN_ERROR`.
 
-## Server auth code
+Check the code that handles these results, such as a `catch` that expected the old rejections.
 
-The `offlineAccess` option of `configure()` has no effect. Ask for a server auth code with `requestAuthorization()`:
+## Profile fields on iOS
+
+A profile field that Google doesn't send, such as `photo` or `familyName`, is now `null` on iOS. It used to be an empty string. Compare with `null`, or use a check that covers both, such as `if (user.photo)`.
+
+## Hosted domain
+
+`hostedDomain` is now checked on every sign-in, not only on Google's sign-in screen:
+
+- On iOS, a restored session from another domain rejects with `HOSTED_DOMAIN_MISMATCH` and is signed out.
+- On Android, an account from another domain rejects with `HOSTED_DOMAIN_MISMATCH` on the account sheet and in silent sign-in too.
+
+If you set `hostedDomain`, a user who could sign in with another domain before now gets this error. The [hosted domain](/react-native-google-auth/docs/hosted-domain) page shows how to handle it.
+
+## Options with no effect
+
+`offlineAccess`, `forceCodeForRefreshToken` and `accountName` in `configure()` never had an effect. They are now marked as deprecated. Suggest an account with `loginHint` in the sign-in call instead of `accountName`.
+
+Ask for a server auth code with `requestAuthorization()`:
 
 ```tsx
 const result = await GoogleAuth.requestAuthorization({
@@ -44,3 +63,10 @@ Version 2 also adds these, which need no change in existing code:
 - [A nonce](/react-native-google-auth/docs/nonce) for every sign-in method
 - [`GoogleAuthButton`](/react-native-google-auth/docs/google-auth-button)
 - [A Jest mock](/react-native-google-auth/docs/testing)
+- [The web](/react-native-google-auth/docs/web), with react-native-web or Expo for web
+- [macOS](/react-native-google-auth/docs/macos), with `react-native-macos`
+- [Sign-in on Android devices without Google Play services](/react-native-google-auth/docs/without-play-services)
+- [Swift Package Manager](/react-native-google-auth/docs/react-native-cli#swift-package-manager) on iOS
+- `loginHint`, to suggest an account at sign-in
+- [`enableAppCheck()`](/react-native-google-auth/docs/app-check) on iOS
+- [`npx react-native-google-auth doctor`](/react-native-google-auth/docs/troubleshooting#check-your-setup), which checks the sign-in setup
