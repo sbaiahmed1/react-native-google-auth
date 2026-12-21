@@ -59,6 +59,10 @@ Sign-in on Android uses Google Play services, which recent Huawei phones don't h
 
 Check that the URL scheme in `Info.plist` is your iOS client ID in reverse order, and that your app delegate passes the URL to `GIDSignIn.sharedInstance.handle(url)`. The [React Native CLI](/react-native-google-auth/docs/react-native-cli#ios) page shows both.
 
+### The sign-in rejects with "Keychain error occurred" on macOS
+
+Google Sign-In couldn't save the session in the keychain. On macOS, select your team under **Signing & Capabilities** instead of **Sign to Run Locally**, and add a `keychain-access-groups` entitlement whose first group is `$(AppIdentifierPrefix)$(CFBundleIdentifier)`. The [macOS](/react-native-google-auth/docs/macos) page shows both.
+
 ## Builds
 
 ### pod install fails and mentions AppCheckCore
@@ -83,6 +87,10 @@ post_install do |installer|
   end
 end
 ```
+
+### The macOS build fails with a deployment target error
+
+The dependencies of Google Sign-In declare macOS versions older than Xcode builds for. Set `MACOSX_DEPLOYMENT_TARGET` on every pod in the `post_install` block of `macos/Podfile`, as the [macOS](/react-native-google-auth/docs/macos) page shows, then run `pod install` again.
 
 ## Expo
 

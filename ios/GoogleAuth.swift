@@ -1,6 +1,16 @@
 import Foundation
-import UIKit
 import GoogleSignIn
+#if os(macOS)
+import AppKit
+
+// GoogleSignIn presents its sign-in from a window on macOS, and from a view
+// controller on iOS. The rest of the calls are the same.
+typealias GoogleAuthPresentingAnchor = NSWindow
+#else
+import UIKit
+
+typealias GoogleAuthPresentingAnchor = UIViewController
+#endif
 
 // The shapes of React Native's RCTPromiseResolveBlock and RCTPromiseRejectBlock.
 // Declared here so this file builds without React's headers: under SwiftPM it is
@@ -190,6 +200,10 @@ class GoogleAuth: NSObject {
     /// Attest key now, so that sign-ins later don't wait for it.
     @objc
     func enableAppCheck(_ params: [String: Any], resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
+        #if os(macOS)
+        // GoogleSignIn has App Check on iOS only. Do nothing, as on Android.
+        resolve(nil)
+        #else
         let apiKey = (params["debugProviderApiKey"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         DispatchQueue.main.async {
             let completion: (Error?) -> Void = { error in
@@ -205,6 +219,7 @@ class GoogleAuth: NSObject {
                 GIDSignIn.sharedInstance.configure(completion: completion)
             }
         }
+        #endif
     }
 
     @objc
@@ -311,7 +326,7 @@ class GoogleAuth: NSObject {
     }
 
     /// Show the Google sign-in screen. The caller holds the session reservation.
-    private func performInteractiveSignIn(presentingViewController: UIViewController, nonce: String?, loginHint: String?, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
+    private func performInteractiveSignIn(presentingViewController: GoogleAuthPresentingAnchor, nonce: String?, loginHint: String?, resolve: @escaping GoogleAuthResolveBlock, reject: @escaping GoogleAuthRejectBlock) {
         GIDSignIn.sharedInstance.signIn(
             withPresenting: presentingViewController,
             hint: loginHint,
@@ -809,7 +824,14 @@ class GoogleAuth: NSObject {
         ]
     }
     
-    private func getPresentingViewController() -> UIViewController? {
+    #if os(macOS)
+    private func getPresentingViewController() -> GoogleAuthPresentingAnchor? {
+        // The window the user works in, or the app's main window when a panel
+        // has the focus
+        return NSApplication.shared.keyWindow ?? NSApplication.shared.mainWindow
+    }
+    #else
+    private func getPresentingViewController() -> GoogleAuthPresentingAnchor? {
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
               let window = scene.windows.first(where: { $0.isKeyWindow }),
               var topViewController = window.rootViewController else {
@@ -823,4 +845,5 @@ class GoogleAuth: NSObject {
         
         return topViewController
     }
+    #endif
 }

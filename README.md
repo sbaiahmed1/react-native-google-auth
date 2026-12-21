@@ -16,6 +16,7 @@
     <img src="https://img.shields.io/badge/Android-Credential%20Manager-34A853?style=for-the-badge&logo=android&logoColor=white" alt="Android: Credential Manager" />
     <img src="https://img.shields.io/badge/iOS-Google%20Sign--In-4285F4?style=for-the-badge&logo=apple&logoColor=white" alt="iOS: Google Sign-In" />
     <img src="https://img.shields.io/badge/Web-Google%20Identity%20Services-EA4335?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Web: Google Identity Services" />
+    <img src="https://img.shields.io/badge/macOS-Google%20Sign--In-555555?style=for-the-badge&logo=apple&logoColor=white" alt="macOS: Google Sign-In" />
     <img src="https://img.shields.io/badge/Expo-Config%20plugin-000020?style=for-the-badge&logo=expo&logoColor=white" alt="Expo config plugin" />
     <img src="https://img.shields.io/badge/TypeScript-Typed-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript types" />
   </p>
@@ -24,7 +25,7 @@
   </p>
 </div>
 
-Sign in with Google for React Native and Expo apps, on Android, iOS and the web, with one TypeScript API.
+Sign in with Google for React Native and Expo apps, on Android, iOS, the web and macOS, with one TypeScript API.
 
 <p align="center">
   <img alt="The example app on iOS and Android: a Sign in with Google button, its theme and shape options, and the step-by-step sign-in methods" src="./.github/assets/hero.png" width="640" />
@@ -61,6 +62,7 @@ Requirements:
 - On iOS, CocoaPods or [Swift Package Manager](https://sbaiahmed1.github.io/react-native-google-auth/docs/react-native-cli/#swift-package-manager) (tested with React Native 0.88)
 - Expo SDK 52+, in a development build (Expo Go isn't supported)
 - On the web, react-native-web, for example Expo for web, and your site's addresses in the web client. The [web page](https://sbaiahmed1.github.io/react-native-google-auth/docs/web/) has the setup
+- On macOS, react-native-macos 0.83+ on macOS 14+, an Apple developer team and a keychain entitlement. The [macOS page](https://sbaiahmed1.github.io/react-native-google-auth/docs/macos/) has the setup
 
 The library needs client IDs from Google and a few native settings. The docs cover both: [create the client IDs](https://sbaiahmed1.github.io/react-native-google-auth/docs/client-ids/), then set up [Expo](https://sbaiahmed1.github.io/react-native-google-auth/docs/expo/) or [React Native CLI](https://sbaiahmed1.github.io/react-native-google-auth/docs/react-native-cli/).
 
