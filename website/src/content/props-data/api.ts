@@ -441,7 +441,7 @@ export const errorRows: FactRow[] = [
   },
   { label: '`APP_CHECK_ERROR`', cells: ["Means that `enableAppCheck()` couldn't set up App Check on iOS."] },
   { label: '`NO_ACTIVITY`', cells: ["Means that the app isn't in the foreground on Android."] },
-  { label: '`NO_VIEW_CONTROLLER`', cells: ['Means that no screen is available to show the dialog on iOS.'] },
+  { label: '`NO_VIEW_CONTROLLER`', cells: ['Means that no screen or window is available to show the dialog on iOS or macOS.'] },
   { label: '`NO_BROWSER`', cells: ['Means that no browser could open the sign-in page, on an Android device without Google Play services.'] },
   { label: '`SIGN_IN_ERROR`', cells: ['Means that the sign-in failed for another reason. The message has the details.'] },
   { label: '`EMPTY_CLIENT_ID`', cells: ['Means that `configure()` got no `webClientId` on the web.'] },

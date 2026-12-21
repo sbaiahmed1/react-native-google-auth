@@ -5,12 +5,13 @@ group: Get started
 order: 1
 ---
 
-`react-native-google-auth` adds Sign in with Google to a React Native or Expo app, on Android and iOS.
+`react-native-google-auth` adds Sign in with Google to a React Native or Expo app, on Android and iOS. It also runs on the web and on macOS.
 
 ## Requirements
 
 - Android 7.0 (API 24) or later. Devices without Google Play services need the [browser sign-in](/react-native-google-auth/docs/without-play-services).
 - iOS 15.1 or later with React Native 0.81. The library follows the minimum iOS version of your React Native version.
+- macOS 14 or later with react-native-macos 0.83. A Mac app needs an Apple developer team and a keychain entitlement: see [macOS](/react-native-google-auth/docs/macos).
 - Expo SDK 52 or later for Expo apps. The library contains native code, so it doesn't run in Expo Go.
 
 ## Install the package
@@ -32,5 +33,5 @@ npx expo install react-native-google-auth
 The library needs client IDs from Google, and a few native settings. Follow these pages in order:
 
 1. [Create the client IDs](/react-native-google-auth/docs/client-ids) in the Google Cloud console.
-1. Set up your project: [Expo](/react-native-google-auth/docs/expo) or [React Native CLI](/react-native-google-auth/docs/react-native-cli).
+1. Set up your project: [Expo](/react-native-google-auth/docs/expo) or [React Native CLI](/react-native-google-auth/docs/react-native-cli). For a Mac app, follow [macOS](/react-native-google-auth/docs/macos).
 1. Sign in with the [quick start](/react-native-google-auth/docs/quick-start).

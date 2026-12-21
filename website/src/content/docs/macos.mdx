@@ -1,0 +1,98 @@
+---
+title: macOS
+description: Sign in from a Mac app built with React Native for macOS.
+group: Get started
+order: 6
+platforms: ['macOS']
+---
+
+The library runs in Mac apps built with [React Native for macOS](https://github.com/microsoft/react-native-macos), the `react-native-macos` package. It signs in with the same Google Sign-In library as on iOS. The API and the results are the same.
+
+## Requirements
+
+- `react-native-macos` 0.83 or later. It follows React Native a few versions behind: a Mac app uses React Native 0.83, while an iOS app can use a newer version.
+- macOS 14 or later, which `react-native-macos` 0.83 requires.
+- An Apple developer team to sign the app. Without a team, macOS doesn't let Google Sign-In save the session in the keychain.
+
+The library is built for macOS in CI with `react-native-macos` 0.83.
+
+## Create the client ID
+
+Google treats a Mac app as an iOS app. In the [Google Cloud console](https://console.cloud.google.com/), under **APIs & Services**, then **Credentials**, create an OAuth client of type **iOS** with the bundle ID of your Mac app.
+
+If your Mac app has the same bundle ID as your iOS app, it can use the iOS client you already have.
+
+## Set up the app
+
+1. Install the package, then the pods:
+
+   ```bash
+   npm install react-native-google-auth
+   cd macos && pod install
+   ```
+
+1. Build every pod for the macOS version of your app, in `macos/Podfile`. The dependencies of Google Sign-In declare macOS versions older than Xcode builds for, and the build fails without this step:
+
+   ```ruby title="macos/Podfile"
+   post_install do |installer|
+     react_native_post_install(installer)
+
+     installer.pods_project.targets.each do |target|
+       target.build_configurations.each do |config|
+         config.build_settings['MACOSX_DEPLOYMENT_TARGET'] = '14.0'
+       end
+     end
+   end
+   ```
+
+   Run `pod install` again after the change.
+
+1. Add your client ID and its URL scheme to the `Info.plist` of the Mac app. The URL scheme is the client ID with its parts in reverse order.
+
+   ```xml
+   <key>GIDClientID</key>
+   <string>YOUR_IOS_CLIENT_ID.apps.googleusercontent.com</string>
+   <key>CFBundleURLTypes</key>
+   <array>
+     <dict>
+       <key>CFBundleURLSchemes</key>
+       <array>
+         <string>com.googleusercontent.apps.YOUR_IOS_CLIENT_ID</string>
+       </array>
+     </dict>
+   </array>
+   ```
+
+1. In Xcode, select your team under **Signing & Capabilities** of the macOS target. **Sign to Run Locally** isn't enough.
+
+1. Add a keychain access group to the `.entitlements` file of the Mac app. Google Sign-In saves the session in the keychain, and the first group must be your app's own:
+
+   ```xml title="macos/YourApp-macOS/YourApp.entitlements"
+   <key>keychain-access-groups</key>
+   <array>
+     <string>$(AppIdentifierPrefix)$(CFBundleIdentifier)</string>
+   </array>
+   ```
+
+   The `react-native-macos` template already turns on the app sandbox with outgoing network connections (`com.apple.security.network.client`), which the sign-in needs.
+
+If the team or the keychain group is missing, the sign-in reaches Google, then rejects with `SIGN_IN_ERROR` and the message "Keychain error occurred."
+
+## Sign in
+
+Call `configure()` and the sign-in methods as on iOS. Google's sign-in opens in a window from the system and returns to your app by itself. The app doesn't need code to handle the URL:
+
+```tsx
+await GoogleAuth.configure({
+  webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com',
+});
+const response = await GoogleAuth.signIn();
+```
+
+The window opens over the window your app has in front. A sign-in started while the app has no window rejects with `NO_VIEW_CONTROLLER`.
+
+## Differences from iOS
+
+- `enableAppCheck()` resolves and does nothing, as on Android. Google Sign-In has App Check on iOS only.
+- The Expo config plugin doesn't apply, because Expo doesn't build Mac apps. Set up the app with the steps on this page.
+- Swift Package Manager isn't supported on macOS. Install the library with CocoaPods.

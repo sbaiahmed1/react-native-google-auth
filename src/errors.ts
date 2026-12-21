@@ -38,7 +38,7 @@ export const GoogleAuthErrorCodes = {
 
   // Platform-specific errors
   NO_ACTIVITY: 'NO_ACTIVITY', // Android
-  NO_VIEW_CONTROLLER: 'NO_VIEW_CONTROLLER', // iOS
+  NO_VIEW_CONTROLLER: 'NO_VIEW_CONTROLLER', // iOS, macOS
   // No browser could open the sign-in page (Android browser sign-in)
   NO_BROWSER: 'NO_BROWSER',
 

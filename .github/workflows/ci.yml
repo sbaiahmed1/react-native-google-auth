@@ -306,3 +306,63 @@ jobs:
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
             CODE_SIGNING_ALLOWED=NO build | xcpretty
+
+  build-macos:
+    runs-on: macos-latest
+    env:
+      XCODE_VERSION: 26
+      # react-native-macos follows React Native a few versions behind, so the
+      # app pins the newest React Native that react-native-macos supports.
+      RN_VERSION: 0.83.10
+      RN_MACOS_VERSION: 0.83.2
+      RN_MACOS_INIT_VERSION: 2.1.3
+      RN_CLI_VERSION: 20.2.0
+      APP_DIR: ${{ github.workspace }}/../MacApp
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Use appropriate Xcode version
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+
+      - name: Pack the library
+        run: |
+          yarn prepare
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+
+      # A bare react-native-macos app consumes the library from the packed
+      # tarball, as an app on npm does.
+      - name: Create a react-native-macos app
+        run: |
+          cd "$(dirname "$APP_DIR")"
+          npx --yes @react-native-community/cli@"$RN_CLI_VERSION" init MacApp \
+            --version "$RN_VERSION" --skip-install --skip-git-init --install-pods false
+          cd MacApp
+          npm install --no-audit --no-fund
+          npx --yes react-native-macos-init@"$RN_MACOS_INIT_VERSION" --version "$RN_MACOS_VERSION"
+          npm install --no-audit --no-fund "$RUNNER_TEMP"/react-native-google-auth-*.tgz
+          # GoogleSignIn's dependencies declare macOS versions older than Xcode
+          # builds for: build every pod for the app's macOS version, as the
+          # macOS page of the docs tells apps to.
+          perl -0pi -e 's/(react_native_post_install\(installer\)\n)/$1    installer.pods_project.targets.each { |t| t.build_configurations.each { |c| c.build_settings["MACOSX_DEPLOYMENT_TARGET"] = "14.0" } }\n/' macos/Podfile
+          grep -q MACOSX_DEPLOYMENT_TARGET macos/Podfile
+
+      - name: Install pods
+        working-directory: ${{ env.APP_DIR }}/macos
+        run: |
+          set -o pipefail
+          pod install | tee "$RUNNER_TEMP/pod-install.log"
+          grep -q "Installing GoogleAuth" "$RUNNER_TEMP/pod-install.log"
+
+      - name: Build the app for macOS
+        working-directory: ${{ env.APP_DIR }}/macos
+        run: |
+          set -o pipefail
+          xcodebuild -workspace MacApp.xcworkspace -scheme MacApp-macOS -configuration Debug \
+            -destination 'generic/platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO build | xcpretty
