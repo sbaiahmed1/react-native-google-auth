@@ -114,7 +114,7 @@ if (isSuccessResponse(response)) {
 
 ## Access tokens and server auth codes
 
-On Android, a sign-in returns an ID token only. Ask for the access token when you need it:
+On Android, a sign-in with Credential Manager returns an ID token only. Ask for the access token when you need it:
 
 ```tsx
 import { GoogleAuth, GoogleAuthScopes } from 'react-native-google-auth';
@@ -129,7 +129,12 @@ if (result.type === 'success') {
 }
 ```
 
-On iOS, sign the user in first. The `serverAuthCode` and `scopes` fields of the google-signin result are here too, and no longer in the sign-in result. [Request access to Google APIs](/react-native-google-auth/docs/google-apis) has the details.
+The sign-in result no longer has `serverAuthCode` and `scopes`. Read them here instead:
+
+- `scopes` is now `grantedScopes`.
+- `serverAuthCode` is `null` on iOS when the user already granted every scope, also with `offlineAccess: true`.
+
+On iOS, sign the user in before you call `requestAuthorization()`. [Request access to Google APIs](/react-native-google-auth/docs/google-apis) has the details.
 
 ## Options of configure
 
@@ -141,7 +146,10 @@ On iOS, sign the user in first. The `serverAuthCode` and `scopes` fields of the 
 
 <FactTable head={['google-signin', 'This library']} rows={errorMapRows} />
 
-On Android, a second sign-in call doesn't reject with `IN_PROGRESS`, so disable your button while a sign-in is running.
+On Android, a second sign-in call usually doesn't reject with `IN_PROGRESS`, so disable your button while a sign-in is running. A sign-in still rejects with `IN_PROGRESS` in these cases:
+
+- `revokeAccess()` is running.
+- An earlier [browser sign-in](/react-native-google-auth/docs/without-play-services) is finishing.
 
 ## The button
 
