@@ -8,14 +8,11 @@ import android.os.Looper
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import android.content.Intent
-import android.content.SharedPreferences
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleObserver
 import androidx.lifecycle.OnLifecycleEvent
 import androidx.lifecycle.ProcessLifecycleOwner
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetCredentialResponse
@@ -60,27 +57,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   private var isConfigured = false
   private val coroutineScope = CoroutineScope(Dispatchers.Main)
   
-  // Secure credential storage
-  private val securePrefs: SharedPreferences by lazy {
-    try {
-      val masterKey = MasterKey.Builder(reactApplicationContext)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-        .build()
-      
-      EncryptedSharedPreferences.create(
-        reactApplicationContext,
-        "google_auth_secure_prefs",
-        masterKey,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-      )
-    } catch (e: Exception) {
-      Log.e("GoogleAuth", "Failed to create encrypted preferences: " + (e.localizedMessage ?: "Unknown error"))
-      // Security: Throw error instead of falling back to unencrypted storage
-      // This prevents sensitive data from being stored in plaintext
-      throw SecurityException("Unable to create secure storage for credentials. Encrypted storage is required for security.")
-    }
-  }
+  // The saved session, encrypted
+  private val securePrefs by lazy { SecureStorage.get(reactApplicationContext) }
   
   // In-memory token caching for performance with thread safety
   private val credentialLock = Any()
@@ -130,6 +108,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     reactApplicationContext.addActivityEventListener(authorizationResultListener)
     reactApplicationContext.addLifecycleEventListener(this)
     BrowserRedirect.setListener { redirect -> onBrowserRedirect(redirect) }
+    // Decrypt the saved session early, away from the main thread. This also
+    // removes what versions before 2.2.0 saved.
+    coroutineScope.launch(Dispatchers.IO) { hasSavedSession() }
   }
   
   // TurboModule teardown calls invalidate(); the legacy bridge calls
@@ -379,12 +360,16 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   }
 
   override fun hasPreviousSignIn(promise: Promise) {
-    try {
-      promise.resolve(securePrefs.getBoolean(PREF_IS_SIGNED_IN, false))
+    promise.resolve(hasSavedSession())
+  }
+
+  private fun hasSavedSession(): Boolean {
+    return try {
+      securePrefs.getBoolean(PREF_IS_SIGNED_IN, false)
     } catch (e: Exception) {
       // No readable storage means no saved session
       Log.w(NAME, "Failed to read the saved session: " + (e.localizedMessage ?: "Unknown error"))
-      promise.resolve(false)
+      false
     }
   }
 
@@ -2473,18 +2458,11 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       }
 
       return try {
-        val removed = securePrefs.edit().apply {
-          if (askedByApp) remove(PREF_PENDING_BROWSER_FLOW)
-          remove(PREF_ID_TOKEN)
-          remove(PREF_ACCESS_TOKEN)
-          remove(PREF_USER_INFO)
-          remove(PREF_TOKEN_EXPIRES_AT)
-          remove(PREF_IS_SIGNED_IN)
-          remove(PREF_SESSION_SOURCE)
-          remove(PREF_REFRESH_TOKEN)
-          remove(PREF_GRANTED_SCOPES)
-          remove(PREF_ACCESS_EXPIRES_AT)
-        }.commit()
+        val pendingFlow = if (askedByApp) null else securePrefs.getString(PREF_PENDING_BROWSER_FLOW, null)
+        val removed = securePrefs.edit()
+          .clear()
+          .apply { if (pendingFlow != null) putString(PREF_PENDING_BROWSER_FLOW, pendingFlow) }
+          .commit()
         if (removed) {
           Log.d("GoogleAuth", "Credentials cleared from secure storage")
           null

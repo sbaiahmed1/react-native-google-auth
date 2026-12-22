@@ -58,7 +58,7 @@ npx expo install react-native-google-auth
 Requirements:
 
 - Android 7.0+ (API 24). Devices without Google Play services sign in through the browser, once you set it up
-- Android Gradle Plugin 8.1.1+ and `compileSdk` 34+, which are the defaults from React Native 0.73
+- `compileSdk` 34+ on Android, which is the default from React Native 0.73
 - iOS 15.1+ with React Native 0.81. The library follows the minimum iOS version of your React Native version
 - On iOS, CocoaPods or [Swift Package Manager](https://sbaiahmed1.github.io/react-native-google-auth/docs/react-native-cli/#swift-package-manager) (tested with React Native 0.88)
 - Expo SDK 52+, in a development build (Expo Go isn't supported)

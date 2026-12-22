@@ -33,6 +33,7 @@ android {
   defaultConfig {
     minSdkVersion getExtOrIntegerDefault("minSdkVersion")
     targetSdkVersion getExtOrIntegerDefault("targetSdkVersion")
+    testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
   }
 
   buildFeatures {
@@ -101,9 +102,6 @@ dependencies {
   // Coroutines for async operations
   implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
   
-  // Security crypto for encrypted shared preferences
-  implementation "androidx.security:security-crypto:1.1.0"
-  
   // Lifecycle components for activity state management
   implementation "androidx.lifecycle:lifecycle-process:2.8.7"
   implementation "androidx.lifecycle:lifecycle-common:2.8.7"
@@ -112,4 +110,10 @@ dependencies {
   implementation "androidx.browser:browser:1.8.0"
 
   testImplementation "junit:junit:4.13.2"
+  // The JSON classes of Android are stubs in JVM unit tests
+  testImplementation "org.json:json:20240303"
+
+  androidTestImplementation "junit:junit:4.13.2"
+  androidTestImplementation "androidx.test:runner:1.6.2"
+  androidTestImplementation "androidx.test.ext:junit:1.2.1"
 }
