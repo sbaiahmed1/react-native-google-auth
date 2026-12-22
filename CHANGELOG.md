@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.3](https://github.com/sbaiahmed1/react-native-google-auth/compare/v2.0.2...v2.0.3) (2026-12-22)
+
+### Features
+
+* **android:** encrypt the session with our own Keystore key; users sign in once more ([1e18235](https://github.com/sbaiahmed1/react-native-google-auth/commit/1e18235e98e6114b32d9c8fbb7f6141502d85d2e))
+
+### Bug Fixes
+
+* **android:** check that a new session reached the disk, and keep an open browser sign-in ([f5bfb3b](https://github.com/sbaiahmed1/react-native-google-auth/commit/f5bfb3b029cd96b68c83419b9b179233067fd7c2))
+* **android:** save a sign-in in one step, and keep the session on temporary Keystore errors ([8d7997f](https://github.com/sbaiahmed1/react-native-google-auth/commit/8d7997f266cce23eb0da8c6ae4121555d7ec7583))
+
 ## [2.0.2](https://github.com/sbaiahmed1/react-native-google-auth/compare/v2.0.1...v2.0.2) (2026-12-22)
 
 ### Bug Fixes
