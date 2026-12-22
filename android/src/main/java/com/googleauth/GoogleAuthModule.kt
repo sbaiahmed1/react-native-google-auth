@@ -109,7 +109,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     reactApplicationContext.addLifecycleEventListener(this)
     BrowserRedirect.setListener { redirect -> onBrowserRedirect(redirect) }
     // Decrypt the saved session early, away from the main thread. This also
-    // removes what versions before 2.2.0 saved.
+    // removes what versions before 2.0.3 saved.
     coroutineScope.launch(Dispatchers.IO) { hasSavedSession() }
   }
   
