@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.2](https://github.com/sbaiahmed1/react-native-google-auth/compare/v2.0.1...v2.0.2) (2026-12-22)
+
+### Bug Fixes
+
+* **android:** use the stable release of androidx.security:security-crypto ([93bd5d3](https://github.com/sbaiahmed1/react-native-google-auth/commit/93bd5d38eea27d1bc0a43051e62e7204706d9270))
+
+### Documentation
+
+* add the minimum Android Gradle Plugin version to the requirements ([c979c7e](https://github.com/sbaiahmed1/react-native-google-auth/commit/c979c7e6f533d6d7fbdac3136a255a28e48c384f))
+* add the minimum compileSdk to the requirements ([9ce77ce](https://github.com/sbaiahmed1/react-native-google-auth/commit/9ce77cec406bbeb265c1d8beaea488c4a59f0e46))
+
 ## [2.0.1](https://github.com/sbaiahmed1/react-native-google-auth/compare/v2.0.0...v2.0.1) (2026-12-22)
 
 ### Bug Fixes
