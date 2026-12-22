@@ -92,4 +92,4 @@ Supabase and Firebase Authentication take a list of accepted client IDs. Add the
 - Opening the browser for a new sign-in or authorization replaces the one that waits there. The earlier call resolves `cancelled`. A call that opens no browser, such as `signInSilently()`, replaces nothing.
 - `signOut()` ends a sign-in that waits in the browser. Its call resolves `cancelled`.
 - Google can leave out the token that renews the session, for example after the user installed the app again. The library then opens the browser a second time, on Google's consent screen.
-- The library keeps a refresh token in the encrypted storage of the app, and uses it to renew the session.
+- The library keeps a refresh token on the device, and uses it to renew the session. It is encrypted with a key that can't leave Android Keystore.
