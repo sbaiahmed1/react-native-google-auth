@@ -30,7 +30,7 @@ export const methodMapRows: FactRow[] = [
     label: '`getTokens()`',
     cells: [
       '`getTokens()`',
-      'Resolves `accessToken: null` on Android. Get the access token from `requestAuthorization()`.',
+      'Resolves `accessToken: null` on Android, except after a browser sign-in. Get the access token from `requestAuthorization()`.',
     ],
   },
   {
@@ -66,16 +66,16 @@ export const optionMapRows: FactRow[] = [
   { label: '`profileImageSize`, `openIdRealm`', cells: ['Keep them. They apply to iOS only, as before.'] },
   {
     label: '`scopes`',
-    cells: ['Pass the scopes to `requestAuthorization()`. In `configure()`, they apply to iOS only.'],
+    cells: ['Pass the scopes to `requestAuthorization()`. In `configure()`, they apply only on iOS and in the browser sign-in on Android.'],
   },
-  { label: '`offlineAccess`', cells: ['Pass it to `requestAuthorization()`, which resolves the `serverAuthCode`.'] },
+  { label: '`offlineAccess`', cells: ['Pass it to `requestAuthorization()` to ask for a `serverAuthCode`. The code can be `null` on iOS.'] },
   {
     label: '`forceCodeForRefreshToken`',
     cells: ['Pass `forceConsent: true` to `requestAuthorization()`, together with `offlineAccess: true`.'],
   },
   {
     label: '`accountName`',
-    cells: ["Remove it. Android's account sheet can't preselect an account."],
+    cells: ["Pass `loginHint` to the sign-in method instead. It works on iOS and in the browser sign-in on Android. The account sheet of Credential Manager takes no hint."],
   },
   {
     label: '`googleServicePlistPath`',
