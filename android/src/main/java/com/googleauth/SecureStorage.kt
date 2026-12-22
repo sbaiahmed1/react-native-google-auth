@@ -141,7 +141,12 @@ internal class SecureStorage(private val file: SharedPreferences, private val ci
 
     /**
      * Returns whether the change will still be there on the next launch. When
-     * not, nothing changed. After clearing everything, a deleted key is enough.
+     * not, nothing changed.
+     *
+     * Clearing everything also succeeds when only the key could be deleted.
+     * When that fails too, the values are gone from memory, and the next write
+     * that reaches the disk removes them there: a session that the user signed
+     * out of is never written back.
      */
     fun commit(): Boolean = write(clear, keep, changes, wait = true)
   }
