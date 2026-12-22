@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.0.1](https://github.com/sbaiahmed1/react-native-google-auth/compare/v2.0.0...v2.0.1) (2026-12-22)
+
+### Bug Fixes
+
+* resolve public types for consumers that resolve .web files first ([3d7ae64](https://github.com/sbaiahmed1/react-native-google-auth/commit/3d7ae648dfae78ed56401d7e8f49e902b522b78c))
+
+### Documentation
+
+* add a guide for migrating from google-signin ([17ec6f2](https://github.com/sbaiahmed1/react-native-google-auth/commit/17ec6f28e3133f62b34cee9a238dfdc3b992d81f))
+* cover the browser sign-in and nullable codes in the google-signin guide ([f1bdd2a](https://github.com/sbaiahmed1/react-native-google-auth/commit/f1bdd2a65b7548102ef541c8df6313eb7642213d))
+* narrow the IN_PROGRESS and forceConsent notes in the google-signin guide ([b613386](https://github.com/sbaiahmed1/react-native-google-auth/commit/b613386d8fe1a677e225a8ee12c596785b7e202d))
+* say what the browser sign-in and the token methods reject in the google-signin guide ([dd0c8b1](https://github.com/sbaiahmed1/react-native-google-auth/commit/dd0c8b118f54e55c3bf64b5a4b943428af09969a))
+
 ## [2.0.0](https://github.com/sbaiahmed1/react-native-google-auth/compare/v1.4.0...v2.0.0) (2026-12-21)
 
 ### ⚠ BREAKING CHANGES
