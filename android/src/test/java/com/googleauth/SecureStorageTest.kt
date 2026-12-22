@@ -15,7 +15,10 @@ class SecureStorageTest {
   private val storage = SecureStorage(file, cipher)
 
   /** The storage as the next launch of the app opens it. */
-  private fun reopened() = SecureStorage(file, cipher)
+  private fun reopened(): SecureStorage {
+    file.restart()
+    return SecureStorage(file, cipher)
+  }
 
   @Test
   fun `keeps values for the next launch`() {
@@ -73,18 +76,69 @@ class SecureStorageTest {
   }
 
   @Test
-  fun `a new session gets a new key, and a change keeps it`() {
+  fun `the first save after signing out gets a new key, and later ones keep it`() {
     storage.edit().putString("a", "1").apply()
     assertEquals(1, cipher.forgotten)
     storage.edit().putString("a", "2").apply()
     storage.edit().clear().putString("a", "3").apply()
     assertEquals(1, cipher.forgotten)
+
+    storage.edit().clear().apply()
+    storage.edit().putString("a", "4").apply()
+    assertEquals(3, cipher.forgotten)
+  }
+
+  @Test
+  fun `clear can keep one value`() {
+    storage.edit().putString("a", "1").putString("flow", "f").apply()
+    assertTrue(storage.edit().clear(keep = "flow").putString("b", "2").commit())
+
+    val next = reopened()
+    assertNull(next.getString("a", null))
+    assertEquals("2", next.getString("b", null))
+    assertEquals("f", next.getString("flow", null))
+  }
+
+  @Test
+  fun `keeps everything when it can't read the value to keep`() {
+    storage.edit().putString("flow", "f").apply()
+    cipher.failure = IllegalStateException("busy")
+    val next = reopened()
+    assertThrows(IllegalStateException::class.java) { next.edit().clear(keep = "flow").commit() }
+
+    cipher.failure = null
+    assertEquals("f", next.getString("flow", null))
+  }
+
+  @Test
+  fun `a commit that fails keeps the session before it`() {
+    storage.edit().putString("a", "1").apply()
+    file.commits = false
+    assertFalse(storage.edit().clear().putString("a", "2").commit())
+    assertEquals("1", storage.getString("a", null))
+
+    // Another write must not bring the failed one back
+    file.commits = true
+    storage.edit().putString("b", "1").apply()
+    assertEquals("1", reopened().getString("a", null))
+  }
+
+  @Test
+  fun `signing out needs the disk or the key to be cleared`() {
+    storage.edit().putString("a", "1").apply()
+    file.commits = false
+    assertTrue(storage.edit().clear().commit())
+
+    cipher.keepsKey = true
+    assertFalse(storage.edit().clear().commit())
+    file.commits = true
+    assertTrue(storage.edit().clear().commit())
   }
 
   @Test
   fun `writes unchanged values again, in case the last write failed`() {
     storage.edit().putString("a", "1").apply()
-    file.entries.clear()
+    file.disk.clear()
     storage.edit().putString("a", "1").apply()
     assertEquals("1", reopened().getString("a", null))
     assertEquals(1, cipher.encryptions)
@@ -121,8 +175,8 @@ class SecureStorageTest {
 
   @Test
   fun `removes data that is not what this class writes`() {
-    file.entries[SecureStorage.ENTRY] = cipher.encrypt("not json")
-    assertNull(storage.getString("a", null))
+    file.disk[SecureStorage.ENTRY] = cipher.encrypt("not json")
+    assertNull(reopened().getString("a", null))
     assertTrue(file.entries.isEmpty())
   }
 
@@ -183,6 +237,7 @@ class SecureStorageTest {
 
   private class FakeCipher : TextCipher {
     var failure: Exception? = null
+    var keepsKey = false
     var forgotten = 0
     var encryptions = 0
     var decryptions = 0
@@ -200,13 +255,20 @@ class SecureStorageTest {
     }
 
     override fun forgetKey() {
+      if (keepsKey) throw IllegalStateException("busy")
       forgotten++
     }
   }
 
   private class FakePreferences : SharedPreferences {
     val entries = mutableMapOf<String, String>()
+    val disk = mutableMapOf<String, String>()
     var commits = true
+
+    fun restart() {
+      entries.clear()
+      entries.putAll(disk)
+    }
 
     override fun getString(key: String, defValue: String?) = entries[key] ?: defValue
     override fun contains(key: String) = key in entries
@@ -227,11 +289,17 @@ class SecureStorageTest {
       override fun putString(key: String, value: String?) = also { changes[key] = value }
       override fun remove(key: String) = also { changes[key] = null }
       override fun apply() {
-        changes.forEach { (key, value) -> if (value == null) entries.remove(key) else entries[key] = value }
+        change(entries)
+        change(disk)
       }
+      // Like Android, a commit that fails still changes what is in memory
       override fun commit(): Boolean {
-        if (commits) apply()
+        change(entries)
+        if (commits) change(disk)
         return commits
+      }
+      private fun change(target: MutableMap<String, String>) {
+        changes.forEach { (key, value) -> if (value == null) target.remove(key) else target[key] = value }
       }
 
       override fun clear() = throw UnsupportedOperationException()

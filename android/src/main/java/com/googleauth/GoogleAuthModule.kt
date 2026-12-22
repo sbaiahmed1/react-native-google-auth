@@ -1112,13 +1112,12 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
 
       // The account and its grant are saved together, before they are used:
       // when saving fails, the session before this one stays as it was
-      replaceSession().apply {
+      replaceSession(isSignIn = isNewGrant) {
         putCredentials(idToken, accessToken, userInfo, expiresAt)
         putString(PREF_SESSION_SOURCE, SESSION_SOURCE_BROWSER)
         if (refreshToken != null) putString(PREF_REFRESH_TOKEN, refreshToken)
         if (grantedScopes != null) putString(PREF_GRANTED_SCOPES, grantedScopes)
         if (accessExpiresAt > 0) putLong(PREF_ACCESS_EXPIRES_AT, accessExpiresAt)
-        apply()
       }
       cachedIdToken = idToken
       cachedAccessToken = accessToken
@@ -2233,18 +2232,16 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
 
           // Cache the ID token and parse expiration with thread safety
           synchronized(credentialLock) {
-            cachedIdToken = googleIdTokenCredential.idToken
-            parseTokenExpiration(googleIdTokenCredential.idToken)
-            
             // A WritableMap can only be consumed once, so the cached copy and
             // the response copy are built separately.
             val cachedUser = buildUserMap(googleIdTokenCredential)
-            
-            // Cache tokens and user info first
+            val expiresAt = expirationOf(googleIdTokenCredential.idToken) ?: tokenExpiresAt
+
+            saveNewCredentials(googleIdTokenCredential.idToken, cachedUser, expiresAt)
+            cachedIdToken = googleIdTokenCredential.idToken
             cachedAccessToken = null // Credential Manager doesn't provide access tokens directly
             cachedUserInfo = cachedUser
-            
-            saveNewCredentials(cachedIdToken, cachedAccessToken, cachedUserInfo, tokenExpiresAt)
+            tokenExpiresAt = expiresAt
             sessionGeneration++
           }
           
@@ -2353,10 +2350,6 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  private fun parseTokenExpiration(idToken: String) {
-    expirationOf(idToken)?.let { tokenExpiresAt = it }
-  }
-
   /** When the ID token expires, in milliseconds. */
   private fun expirationOf(idToken: String): Long? {
     val exp = decodeIdTokenPayload(idToken)?.optLong("exp", 0) ?: 0
@@ -2388,30 +2381,38 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   /**
    * Save a Credential Manager sign-in in place of the session before it. When
    * that fails, the old session is removed: it belongs to another sign-in, and
-   * must not mix with this one or come back on the next launch.
+   * must not mix with this one or come back on the next launch. Throws when it
+   * can't be removed either.
    */
-  private fun saveNewCredentials(idToken: String?, accessToken: String?, userInfo: WritableMap?, expiresAt: Long?) {
+  private fun saveNewCredentials(idToken: String, userInfo: WritableMap, expiresAt: Long?) {
     try {
-      replaceSession().apply {
-        putCredentials(idToken, accessToken, userInfo, expiresAt)
-        apply()
-      }
+      replaceSession(isSignIn = true) { putCredentials(idToken, null, userInfo, expiresAt) }
     } catch (e: Exception) {
       Log.e("GoogleAuth", "Failed to save credentials securely: " + (e.localizedMessage ?: "Unknown error"))
-      securePrefs.edit().clear().commit()
+      if (!securePrefs.edit().clear().commit()) throw e
     }
   }
 
-  /** An edit that drops the saved session, and keeps a browser flow that is still open. */
-  private fun replaceSession(): SecureStorage.Editor {
-    val pendingFlow = try {
-      securePrefs.getString(PREF_PENDING_BROWSER_FLOW, null)
-    } catch (e: Exception) {
-      null
+  /**
+   * Save a session in place of the saved one, and keep a browser flow that is
+   * still open. Throws when it is not on the disk: the saved session then
+   * stays as it was.
+   *
+   * With [isSignIn], a saved session that can't be read is removed first, with
+   * its key. Otherwise a key that never works again would block every sign-in.
+   */
+  private fun replaceSession(isSignIn: Boolean, changes: SecureStorage.Editor.() -> Unit) {
+    if (isSignIn) {
+      try {
+        securePrefs.getBoolean(PREF_IS_SIGNED_IN, false)
+      } catch (e: Exception) {
+        Log.w("GoogleAuth", "Replacing a saved session that can't be read: " + e.javaClass.simpleName)
+        securePrefs.edit().clear().commit()
+      }
     }
-    return securePrefs.edit().clear().apply {
-      if (pendingFlow != null) putString(PREF_PENDING_BROWSER_FLOW, pendingFlow)
-    }
+    val editor = securePrefs.edit().clear(keep = PREF_PENDING_BROWSER_FLOW)
+    editor.changes()
+    if (!editor.commit()) throw IllegalStateException("The session could not be written to secure storage")
   }
 
   private fun SecureStorage.Editor.putCredentials(
@@ -2485,7 +2486,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       }
 
       return try {
-        val removed = (if (askedByApp) securePrefs.edit().clear() else replaceSession()).commit()
+        val removed = securePrefs.edit().clear(keep = if (askedByApp) null else PREF_PENDING_BROWSER_FLOW).commit()
         if (removed) {
           Log.d("GoogleAuth", "Credentials cleared from secure storage")
           null

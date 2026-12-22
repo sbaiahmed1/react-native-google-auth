@@ -11,7 +11,6 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import java.security.GeneralSecurityException
 import java.security.KeyStore
-import java.security.UnrecoverableKeyException
 import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -54,7 +53,7 @@ internal class KeystoreCipher(context: Context, private val alias: String) : Tex
     return try {
       seal(text, existingKey() ?: createKey())
     } catch (e: GeneralSecurityException) {
-      if (!needsNewKey(e)) throw e
+      if (!isKeyGone(e)) throw e
       Log.w(TAG, "The key of the saved session is no longer usable: creating a new one")
       forgetKey()
       seal(text, createKey())
@@ -148,16 +147,6 @@ internal class KeystoreCipher(context: Context, private val alias: String) : Tex
       it.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_CORRUPTED ||
         it.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_DOES_NOT_EXIST
     }
-  }
-
-  /**
-   * Whether to encrypt with a new key. What is encrypted replaces everything
-   * that was saved, so the old key isn't needed any more.
-   */
-  private fun needsNewKey(e: GeneralSecurityException): Boolean {
-    if (e is KeyPermanentlyInvalidatedException) return true
-    if (e !is UnrecoverableKeyException) return false
-    return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || keystoreErrors(e).none { it.isTransientFailure }
   }
 
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
