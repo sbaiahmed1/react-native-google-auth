@@ -128,7 +128,7 @@ Every method, option and platform difference is on the [docs site](https://sbaia
 - [Errors](https://sbaiahmed1.github.io/react-native-google-auth/docs/errors/) and [testing with Jest](https://sbaiahmed1.github.io/react-native-google-auth/docs/testing/)
 - [API reference](https://sbaiahmed1.github.io/react-native-google-auth/docs/api/) and [config plugin](https://sbaiahmed1.github.io/react-native-google-auth/docs/expo-plugin/)
 - [Troubleshooting](https://sbaiahmed1.github.io/react-native-google-auth/docs/troubleshooting/)
-- [Migrating from 1.x](https://sbaiahmed1.github.io/react-native-google-auth/docs/migration/)
+- [Upgrading from 1.x](https://sbaiahmed1.github.io/react-native-google-auth/docs/migration/) and [migrating from google-signin](https://sbaiahmed1.github.io/react-native-google-auth/docs/migrating-from-google-signin/)
 
 ## Example app
 
