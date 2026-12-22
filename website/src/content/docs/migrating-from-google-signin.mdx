@@ -151,7 +151,7 @@ On iOS, sign the user in before you call `requestAuthorization()`. [Request acce
 On Android, a second sign-in call usually doesn't reject with `IN_PROGRESS`, so disable your button while a sign-in is running. A sign-in still rejects with `IN_PROGRESS` in these cases:
 
 - `revokeAccess()` is running.
-- An earlier [browser sign-in](/react-native-google-auth/docs/without-play-services) is finishing.
+- The sign-in opens the browser while an earlier [browser sign-in](/react-native-google-auth/docs/without-play-services) or authorization is finishing.
 
 ## The button
 
