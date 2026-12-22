@@ -1,0 +1,167 @@
+---
+title: Migrating from google-signin
+description: Move an app from @react-native-google-signin/google-signin to react-native-google-auth.
+group: Reference
+order: 5
+---
+
+import FactTable from '../../components/FactTable.astro';
+import { errorMapRows, methodMapRows, optionMapRows } from '../props-data/google-signin';
+
+This page moves an app from the free version of `@react-native-google-signin/google-signin` to `react-native-google-auth`. It compares version 17 of that package with version 2 of this library.
+
+## What stays the same
+
+- **Your client IDs.** Keep the Google Cloud project, the OAuth clients and the SHA-1 fingerprints you have.
+- **Your user IDs.** `user.id` is Google's stable account ID in both libraries, so the users in your database still match.
+- **Your backend.** With the same `webClientId`, the ID token has the same audience.
+
+On Android, the sign-in dialog looks different. This library uses Credential Manager, and the free version of google-signin uses the older Google Sign-In SDK.
+
+## Replace the package
+
+1. Swap the packages:
+
+   ```bash
+   npm uninstall @react-native-google-signin/google-signin
+   npm install react-native-google-auth
+   ```
+
+1. With Expo, replace the plugin in `app.json`. It takes the client IDs, and works out the URL scheme from the iOS one:
+
+   ```json
+   {
+     "expo": {
+       "plugins": [
+         [
+           "react-native-google-auth",
+           {
+             "iosClientId": "YOUR_IOS_CLIENT_ID.apps.googleusercontent.com",
+             "webClientId": "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com"
+           }
+         ]
+       ]
+     }
+   }
+   ```
+
+   With Firebase files, [the plugin doesn't need options](/react-native-google-auth/docs/expo#use-firebase-files).
+
+1. With the React Native CLI, keep the URL scheme in `Info.plist` and the `GIDSignIn` call in your app delegate. Add the two Podfile lines from the [iOS setup](/react-native-google-auth/docs/react-native-cli#ios), then run `pod install`.
+
+1. Build the app again. Both libraries have native code, so reloading the JavaScript isn't enough.
+
+## Update the sign-in
+
+A sign-in with google-signin looks like this:
+
+```tsx
+import {
+  GoogleSignin,
+  isSuccessResponse,
+} from '@react-native-google-signin/google-signin';
+
+GoogleSignin.configure({ webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com' });
+
+async function signIn() {
+  await GoogleSignin.hasPlayServices();
+  const response = await GoogleSignin.signIn();
+  if (isSuccessResponse(response)) {
+    return response.data.idToken;
+  }
+}
+```
+
+The same sign-in with this library:
+
+```tsx
+import { GoogleAuth, isSuccessResponse } from 'react-native-google-auth';
+
+const configured = GoogleAuth.configure({
+  webClientId: 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com',
+});
+
+async function signIn() {
+  await configured;
+  const response = await GoogleAuth.presentSignIn();
+  if (isSuccessResponse(response)) {
+    return response.data.idToken;
+  }
+}
+```
+
+The results keep their names, so `isSuccessResponse`, `isCancelledResponse`, `isNoSavedCredentialFoundResponse` and `isErrorWithCode` only need the new import.
+
+## Keep your users signed in
+
+Call `signInSilently()` when the app starts:
+
+```tsx
+const response = await GoogleAuth.signInSilently();
+if (isSuccessResponse(response)) {
+  // The user is signed in
+} else {
+  // Show your sign-in button
+}
+```
+
+- On iOS, it restores the session that google-signin saved.
+- On Android, this library can't read that session. `hasPreviousSignIn()` resolves `false` and `getCurrentUser()` resolves `null` until the user signs in once with this library. Don't check them before you call `signInSilently()`, and show your sign-in button when it finds no account.
+
+## Methods
+
+<FactTable head={['google-signin', 'This library', 'What changes']} rows={methodMapRows} />
+
+## Access tokens and server auth codes
+
+On Android, a sign-in returns an ID token only. Ask for the access token when you need it:
+
+```tsx
+import { GoogleAuth, GoogleAuthScopes } from 'react-native-google-auth';
+
+const result = await GoogleAuth.requestAuthorization({
+  scopes: [GoogleAuthScopes.DRIVE_READONLY],
+  offlineAccess: true, // only when your backend needs a serverAuthCode
+});
+
+if (result.type === 'success') {
+  const { accessToken, serverAuthCode, grantedScopes } = result.data;
+}
+```
+
+On iOS, sign the user in first. The `serverAuthCode` and `scopes` fields of the google-signin result are here too, and no longer in the sign-in result. [Request access to Google APIs](/react-native-google-auth/docs/google-apis) has the details.
+
+## Options of configure
+
+<FactTable head={['google-signin', 'What to do']} rows={optionMapRows} />
+
+## Error codes
+
+`GoogleAuthErrorCodes` replaces `statusCodes`.
+
+<FactTable head={['google-signin', 'This library']} rows={errorMapRows} />
+
+On Android, a second sign-in call doesn't reject with `IN_PROGRESS`, so disable your button while a sign-in is running.
+
+## The button
+
+Replace `GoogleSigninButton` with [`GoogleAuthButton`](/react-native-google-auth/docs/google-auth-button):
+
+```tsx
+<GoogleAuthButton theme="dark" onPress={signIn} />
+```
+
+- `theme` replaces `color`. The default is `light`. It doesn't follow Dark Mode by itself.
+- `variant="icon"` replaces `GoogleSigninButton.Size.Icon`. Set the width of the button with `style`.
+
+## Jest
+
+Replace the google-signin setup file with `react-native-google-auth/jest-setup`, as [Test with Jest](/react-native-google-auth/docs/testing) shows.
+
+## Check the setup
+
+Run the doctor in the folder of your app. It lists what's missing from the configuration:
+
+```bash
+npx react-native-google-auth doctor
+```
