@@ -102,7 +102,7 @@ dependencies {
   implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
   
   // Security crypto for encrypted shared preferences
-  implementation "androidx.security:security-crypto:1.1.0-alpha06"
+  implementation "androidx.security:security-crypto:1.1.0"
   
   // Lifecycle components for activity state management
   implementation "androidx.lifecycle:lifecycle-process:2.8.7"
