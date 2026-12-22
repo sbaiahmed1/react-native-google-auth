@@ -8,6 +8,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
+import androidx.annotation.RequiresApi
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.UnrecoverableKeyException
@@ -53,7 +54,7 @@ internal class KeystoreCipher(context: Context, private val alias: String) : Tex
     return try {
       seal(text, existingKey() ?: createKey())
     } catch (e: GeneralSecurityException) {
-      if (!isKeyLost(e)) throw e
+      if (!needsNewKey(e)) throw e
       Log.w(TAG, "The key of the saved session is no longer usable: creating a new one")
       forgetKey()
       seal(text, createKey())
@@ -64,7 +65,7 @@ internal class KeystoreCipher(context: Context, private val alias: String) : Tex
     return try {
       open(encrypted, existingKey() ?: throw UnreadableDataException("The key is gone"))
     } catch (e: GeneralSecurityException) {
-      if (e is BadPaddingException || isKeyLost(e)) {
+      if (e is BadPaddingException || isKeyGone(e)) {
         throw UnreadableDataException("The data was changed, or its key is no longer usable", e)
       }
       throw e
@@ -135,16 +136,33 @@ internal class KeystoreCipher(context: Context, private val alias: String) : Tex
     }
   }
 
-  private fun isKeyLost(e: GeneralSecurityException): Boolean {
+  /**
+   * Whether the key can certainly never be used again, so that its data can be
+   * deleted. An UnrecoverableKeyException alone doesn't say so: it also wraps
+   * temporary errors, and only Android 13 and later tell them apart.
+   */
+  private fun isKeyGone(e: GeneralSecurityException): Boolean {
     if (e is KeyPermanentlyInvalidatedException) return true
-    return e is UnrecoverableKeyException && !isTemporary(e)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+    return keystoreErrors(e).any {
+      it.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_CORRUPTED ||
+        it.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_DOES_NOT_EXIST
+    }
   }
 
-  private fun isTemporary(e: Throwable): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
-    return generateSequence(e.cause) { it.cause }
-      .any { it is android.security.KeyStoreException && it.isTransientFailure }
+  /**
+   * Whether to encrypt with a new key. What is encrypted replaces everything
+   * that was saved, so the old key isn't needed any more.
+   */
+  private fun needsNewKey(e: GeneralSecurityException): Boolean {
+    if (e is KeyPermanentlyInvalidatedException) return true
+    if (e !is UnrecoverableKeyException) return false
+    return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || keystoreErrors(e).none { it.isTransientFailure }
   }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  private fun keystoreErrors(e: Throwable) =
+    generateSequence(e) { it.cause }.filterIsInstance<android.security.KeyStoreException>()
 
   private companion object {
     const val TAG = "GoogleAuth"

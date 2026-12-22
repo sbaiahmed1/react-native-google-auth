@@ -61,11 +61,46 @@ class SecureStorageTest {
     assertTrue(storage.edit().clear().putString("b", "2").commit())
     assertNull(reopened().getString("a", null))
     assertEquals("2", reopened().getString("b", null))
-    assertEquals(0, cipher.forgotten)
+    val before = cipher.forgotten
 
     assertTrue(storage.edit().clear().commit())
     assertTrue(file.entries.isEmpty())
+    assertEquals(before + 1, cipher.forgotten)
+
+    // Also when there is nothing left to remove
+    storage.edit().clear().apply()
+    assertEquals(before + 2, cipher.forgotten)
+  }
+
+  @Test
+  fun `a new session gets a new key, and a change keeps it`() {
+    storage.edit().putString("a", "1").apply()
     assertEquals(1, cipher.forgotten)
+    storage.edit().putString("a", "2").apply()
+    storage.edit().clear().putString("a", "3").apply()
+    assertEquals(1, cipher.forgotten)
+  }
+
+  @Test
+  fun `writes unchanged values again, in case the last write failed`() {
+    storage.edit().putString("a", "1").apply()
+    file.entries.clear()
+    storage.edit().putString("a", "1").apply()
+    assertEquals("1", reopened().getString("a", null))
+    assertEquals(1, cipher.encryptions)
+  }
+
+  @Test
+  fun `a new session replaces one that can't be read for now`() {
+    storage.edit().putString("a", "1").putString("b", "1").apply()
+    val next = reopened()
+    cipher.failure = IllegalStateException("busy")
+    assertThrows(IllegalStateException::class.java) { next.getString("a", null) }
+
+    cipher.failure = null
+    next.edit().clear().putString("a", "2").apply()
+    assertEquals("2", reopened().getString("a", null))
+    assertNull(reopened().getString("b", null))
   }
 
   @Test
@@ -73,10 +108,11 @@ class SecureStorageTest {
     storage.edit().putString("a", "1").apply()
     cipher.failure = UnreadableDataException("changed")
 
+    val before = cipher.forgotten
     val next = reopened()
     assertNull(next.getString("a", null))
     assertTrue(file.entries.isEmpty())
-    assertEquals(1, cipher.forgotten)
+    assertEquals(before + 1, cipher.forgotten)
 
     cipher.failure = null
     next.edit().putString("a", "2").apply()

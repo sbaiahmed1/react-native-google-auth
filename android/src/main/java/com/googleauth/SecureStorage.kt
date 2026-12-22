@@ -20,6 +20,8 @@ import org.json.JSONObject
 internal class SecureStorage(private val file: SharedPreferences, private val cipher: TextCipher) {
 
   private var values: Map<String, Any>? = null
+  // What the values are in the file
+  private var encrypted: String? = null
 
   fun getString(key: String, default: String?): String? = load()[key] as? String ?: default
 
@@ -34,9 +36,8 @@ internal class SecureStorage(private val file: SharedPreferences, private val ci
   private fun load(): Map<String, Any> {
     values?.let { return it }
     val saved = file.getString(ENTRY, null)
-    val loaded = if (saved == null) emptyMap() else decrypt(saved)
-    values = loaded
-    return loaded
+    encrypted = saved
+    return (if (saved == null) emptyMap() else decrypt(saved)).also { values = it }
   }
 
   private fun decrypt(saved: String): Map<String, Any> {
@@ -51,8 +52,10 @@ internal class SecureStorage(private val file: SharedPreferences, private val ci
   }
 
   private fun discard(reason: Exception): Map<String, Any> {
-    Log.w("GoogleAuth", "The saved session can't be read and was removed: " + reason.message)
-    file.edit().remove(ENTRY).commit()
+    val removed = file.edit().remove(ENTRY).commit()
+    // When it was not removed, the next launch tries again
+    Log.w("GoogleAuth", "The saved session can't be read. Removed: $removed. Reason: " + reason.message)
+    encrypted = null
     forgetKey()
     return emptyMap()
   }
@@ -71,16 +74,23 @@ internal class SecureStorage(private val file: SharedPreferences, private val ci
     // Clearing needs no key, so signing out works when Keystore doesn't
     val updated = (if (clear) emptyMap() else load()).toMutableMap()
     changes.forEach { (key, value) -> if (value == null) updated.remove(key) else updated[key] = value }
-    // The module saves the same session each time the app goes to the background
-    if (!wait && updated == values) return true
 
-    val editor = file.edit()
-    if (updated.isEmpty()) {
-      editor.remove(ENTRY)
-    } else {
-      editor.putString(ENTRY, cipher.encrypt(JSONObject(updated as Map<*, *>).toString()))
+    val text = when {
+      updated.isEmpty() -> null
+      // The module saves the same session each time the app goes to the
+      // background. It isn't encrypted again, but still written: the last
+      // write may have failed.
+      updated == values && encrypted != null -> encrypted
+      else -> {
+        // A new session gets a new key, also when signing out couldn't delete the old one
+        if (!file.contains(ENTRY)) forgetKey()
+        cipher.encrypt(JSONObject(updated as Map<*, *>).toString())
+      }
     }
+    val editor = file.edit()
+    if (text == null) editor.remove(ENTRY) else editor.putString(ENTRY, text)
     values = updated
+    encrypted = text
     val written = if (wait) editor.commit() else true.also { editor.apply() }
     // Without the key, a copy of the file left on the disk can't be read either
     if (clear && updated.isEmpty()) forgetKey()
