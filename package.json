@@ -1,6 +1,6 @@
 {
   "name": "react-native-google-auth",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "description": "Sign in with Google for React Native and Expo apps, on Android, iOS, the web and macOS. Credential Manager, Google Sign-In and Google Identity Services behind one TypeScript API.",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
