@@ -1,9 +1,14 @@
 import type { TurboModule } from 'react-native';
 import { TurboModuleRegistry } from 'react-native';
 
+// The spec for React Native's codegen, with every type it uses: codegen doesn't
+// follow imports. The rest of the library imports these types from ./types.
+// Don't add a `.web` or `.native` version of this file: see ./types.
+
 /**
  * Predefined OAuth 2.0 scopes for Google APIs
- * Use these constants for type safety and better developer experience
+ * Codegen reads this copy. The library exports the one in ./types, and a test
+ * keeps the two equal.
  */
 export enum GoogleAuthScopes {
   // OpenID Connect scopes

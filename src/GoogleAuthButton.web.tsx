@@ -6,18 +6,10 @@ import {
   type ComponentRef,
 } from 'react';
 import { StyleSheet, View } from 'react-native';
-import type { GoogleAuthButtonProps } from './GoogleAuthButton';
+import type { GoogleAuthButtonProps } from './buttonTypes';
 import type { GsiButtonConfiguration } from './web/gsi';
 import { withoutUndefined } from './web/initialize';
 import { state } from './web/state';
-
-export type {
-  GoogleAuthButtonProps,
-  GoogleAuthButtonShape,
-  GoogleAuthButtonSize,
-  GoogleAuthButtonTheme,
-  GoogleAuthButtonVariant,
-} from './GoogleAuthButton';
 
 const THEMES: Record<string, GsiButtonConfiguration['theme']> = {
   light: 'outline',

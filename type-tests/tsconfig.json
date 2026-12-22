@@ -1,0 +1,19 @@
+{
+  // An app that uses the built package. It doesn't extend the root tsconfig,
+  // whose `paths` point at src: here the name resolves through "exports".
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": false,
+    "target": "ESNext",
+    "lib": ["ESNext"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": [],
+    // React Native's default types don't compile with `skipLibCheck: false`.
+    // This is the other set of types it ships, which does.
+    "customConditions": ["react-native-legacy-deep-imports"]
+  },
+  "files": ["consumer.tsx"]
+}

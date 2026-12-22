@@ -1,4 +1,4 @@
-import type { SignInResponse } from '../NativeGoogleAuth';
+import type { SignInResponse } from '../types';
 import { createErrorResponse, GoogleAuthErrorCodes } from '../errors';
 import type { CredentialResponse } from './gsi';
 import { decodeIdToken, userFromClaims } from './jwt';

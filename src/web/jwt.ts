@@ -1,4 +1,4 @@
-import type { User } from '../NativeGoogleAuth';
+import type { User } from '../types';
 import { createErrorResponse, GoogleAuthErrorCodes } from '../errors';
 
 /** The claims of a Google ID token that this library reads. */

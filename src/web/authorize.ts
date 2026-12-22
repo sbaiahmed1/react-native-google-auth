@@ -1,7 +1,7 @@
 import type {
   AuthorizationResponse,
   RequestAuthorizationParams,
-} from '../NativeGoogleAuth';
+} from '../types';
 import { createErrorResponse, GoogleAuthErrorCodes } from '../errors';
 import type { OAuthPopupError, OAuthResponse } from './gsi';
 import { requireAccounts, withoutUndefined } from './initialize';

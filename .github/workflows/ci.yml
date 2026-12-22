@@ -81,6 +81,11 @@ jobs:
       - name: Build package
         run: yarn prepare
 
+      # Compiles an app against the built types twice: as usual, and resolving
+      # `.web` files first, as projects with a web version do.
+      - name: Check the built types from an app
+        run: yarn typecheck:consumer
+
   build-web:
     # Exports the example for the web, so a change that breaks the web bundle
     # (a native-only import, a missing .web file) fails here

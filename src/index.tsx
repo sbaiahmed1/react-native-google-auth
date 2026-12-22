@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import NativeGoogleAuth from './NativeGoogleAuth';
+import NativeGoogleAuth from './googleAuthModule';
 import type {
   ConfigureParams,
   SignInOptions,
@@ -16,8 +16,8 @@ import type {
   AuthorizationResponse,
   AuthorizationResult,
   AppCheckParams,
-} from './NativeGoogleAuth';
-import { GoogleAuthScopes } from './NativeGoogleAuth';
+} from './types';
+import { GoogleAuthScopes } from './types';
 import { GoogleAuthErrorCodes, createErrorResponse } from './errors';
 import { state as webState, type SignInListener } from './web/state';
 import type { WebConfigureParams } from './web/types';
@@ -167,7 +167,7 @@ export type {
   GoogleAuthButtonShape,
   GoogleAuthButtonVariant,
   GoogleAuthButtonSize,
-} from './GoogleAuthButton';
+} from './buttonTypes';
 
 // Export GoogleAuthScopes enum
 export { GoogleAuthScopes };

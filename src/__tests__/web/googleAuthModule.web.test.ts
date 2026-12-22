@@ -1,4 +1,5 @@
-import GoogleAuthWeb, { GoogleAuthScopes } from '../../NativeGoogleAuth.web';
+import GoogleAuthWeb from '../../googleAuthModule.web';
+import { GoogleAuthScopes } from '../../types';
 
 describe('web module', () => {
   it('has the same scopes as the native spec', () => {
