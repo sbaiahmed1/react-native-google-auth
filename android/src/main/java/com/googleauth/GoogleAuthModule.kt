@@ -1096,32 +1096,34 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       // the same account, signed in through the browser
       if (cachedUserInfo == null) loadCredentialsSecurely()
       val sameGrant = isBrowserSession() && cachedUserInfo?.getString("id") == userId
-      val savedRefreshToken = securePrefs.getString(PREF_REFRESH_TOKEN, null).takeIf { sameGrant }
-      if (needsRefreshToken && tokens.refreshToken == null && savedRefreshToken == null) {
+      val refreshToken = tokens.refreshToken ?: if (sameGrant) securePrefs.getString(PREF_REFRESH_TOKEN, null) else null
+      if (needsRefreshToken && refreshToken == null) {
         throw MissingRefreshTokenException(email)
       }
-      val grantedScopes = tokens.scope ?: securePrefs.getString(PREF_GRANTED_SCOPES, null).takeIf { sameGrant }
+      val grantedScopes = tokens.scope ?: if (sameGrant) securePrefs.getString(PREF_GRANTED_SCOPES, null) else null
+      val accessToken = tokens.accessToken ?: cachedAccessToken.takeIf { sameGrant }
+      val accessExpiresAt = when {
+        tokens.accessToken != null -> System.currentTimeMillis() + tokens.expiresInSeconds * 1000
+        sameGrant -> securePrefs.getLong(PREF_ACCESS_EXPIRES_AT, 0)
+        else -> 0
+      }
+      val userInfo = Arguments.createMap().apply { USER_FIELDS.forEach { putString(it, user[it]) } }
+      val expiresAt = expirationOf(idToken) ?: tokenExpiresAt
 
-      cachedIdToken = idToken
-      parseTokenExpiration(idToken)
-      cachedAccessToken = tokens.accessToken ?: cachedAccessToken.takeIf { sameGrant }
-      cachedUserInfo = Arguments.createMap().apply { USER_FIELDS.forEach { putString(it, user[it]) } }
-      saveCredentialsSecurely(cachedIdToken, cachedAccessToken, cachedUserInfo, tokenExpiresAt)
-      securePrefs.edit().apply {
+      // The account and its grant are saved together, before they are used:
+      // when saving fails, the session before this one stays as it was
+      replaceSession().apply {
+        putCredentials(idToken, accessToken, userInfo, expiresAt)
         putString(PREF_SESSION_SOURCE, SESSION_SOURCE_BROWSER)
-        if (tokens.refreshToken != null) {
-          putString(PREF_REFRESH_TOKEN, tokens.refreshToken)
-        } else if (!sameGrant) {
-          remove(PREF_REFRESH_TOKEN)
-        }
-        if (grantedScopes != null) putString(PREF_GRANTED_SCOPES, grantedScopes) else remove(PREF_GRANTED_SCOPES)
-        if (tokens.accessToken != null) {
-          putLong(PREF_ACCESS_EXPIRES_AT, System.currentTimeMillis() + tokens.expiresInSeconds * 1000)
-        } else if (!sameGrant) {
-          remove(PREF_ACCESS_EXPIRES_AT)
-        }
+        if (refreshToken != null) putString(PREF_REFRESH_TOKEN, refreshToken)
+        if (grantedScopes != null) putString(PREF_GRANTED_SCOPES, grantedScopes)
+        if (accessExpiresAt > 0) putLong(PREF_ACCESS_EXPIRES_AT, accessExpiresAt)
         apply()
       }
+      cachedIdToken = idToken
+      cachedAccessToken = accessToken
+      cachedUserInfo = userInfo
+      tokenExpiresAt = expiresAt
       // Requests that started for the session before this one are now stale
       if (isNewGrant) sessionGeneration++
 
@@ -1217,20 +1219,6 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       putString("accessToken", cachedAccessToken)
       putMap("user", Arguments.createMap().apply { USER_FIELDS.forEach { putString(it, saved.getString(it)) } })
       tokenExpiresAt?.let { putDouble("expiresAt", it.toDouble()) }
-    }
-  }
-
-  /** A Credential Manager sign-in replaces a session that came from the browser. */
-  private fun forgetBrowserSessionDetails() {
-    try {
-      securePrefs.edit()
-        .remove(PREF_SESSION_SOURCE)
-        .remove(PREF_REFRESH_TOKEN)
-        .remove(PREF_GRANTED_SCOPES)
-        .remove(PREF_ACCESS_EXPIRES_AT)
-        .apply()
-    } catch (e: Exception) {
-      Log.w(NAME, "Failed to update the saved session: " + (e.localizedMessage ?: "Unknown error"))
     }
   }
 
@@ -2256,9 +2244,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
             cachedAccessToken = null // Credential Manager doesn't provide access tokens directly
             cachedUserInfo = cachedUser
             
-            // Save to secure storage
-            saveCredentialsSecurely(cachedIdToken, cachedAccessToken, cachedUserInfo, tokenExpiresAt)
-            forgetBrowserSessionDetails()
+            saveNewCredentials(cachedIdToken, cachedAccessToken, cachedUserInfo, tokenExpiresAt)
             sessionGeneration++
           }
           
@@ -2368,10 +2354,13 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   }
 
   private fun parseTokenExpiration(idToken: String) {
+    expirationOf(idToken)?.let { tokenExpiresAt = it }
+  }
+
+  /** When the ID token expires, in milliseconds. */
+  private fun expirationOf(idToken: String): Long? {
     val exp = decodeIdTokenPayload(idToken)?.optLong("exp", 0) ?: 0
-    if (exp > 0) {
-      tokenExpiresAt = exp * 1000 // Convert to milliseconds
-    }
+    return if (exp > 0) exp * 1000 else null
   }
 
   private fun userMapToJson(userInfo: ReadableMap): String {
@@ -2387,11 +2376,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   private fun saveCredentialsSecurely(idToken: String?, accessToken: String?, userInfo: WritableMap?, expiresAt: Long?) {
     try {
       securePrefs.edit().apply {
-        if (idToken != null) putString(PREF_ID_TOKEN, idToken) else remove(PREF_ID_TOKEN)
-        if (accessToken != null) putString(PREF_ACCESS_TOKEN, accessToken) else remove(PREF_ACCESS_TOKEN)
-        if (userInfo != null) putString(PREF_USER_INFO, userMapToJson(userInfo)) else remove(PREF_USER_INFO)
-        if (expiresAt != null) putLong(PREF_TOKEN_EXPIRES_AT, expiresAt) else remove(PREF_TOKEN_EXPIRES_AT)
-        putBoolean(PREF_IS_SIGNED_IN, idToken != null)
+        putCredentials(idToken, accessToken, userInfo, expiresAt)
         apply()
       }
       Log.d("GoogleAuth", "Credentials saved securely")
@@ -2400,6 +2385,48 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     }
   }
   
+  /**
+   * Save a Credential Manager sign-in in place of the session before it. When
+   * that fails, the old session is removed: it belongs to another sign-in, and
+   * must not mix with this one or come back on the next launch.
+   */
+  private fun saveNewCredentials(idToken: String?, accessToken: String?, userInfo: WritableMap?, expiresAt: Long?) {
+    try {
+      replaceSession().apply {
+        putCredentials(idToken, accessToken, userInfo, expiresAt)
+        apply()
+      }
+    } catch (e: Exception) {
+      Log.e("GoogleAuth", "Failed to save credentials securely: " + (e.localizedMessage ?: "Unknown error"))
+      securePrefs.edit().clear().commit()
+    }
+  }
+
+  /** An edit that drops the saved session, and keeps a browser flow that is still open. */
+  private fun replaceSession(): SecureStorage.Editor {
+    val pendingFlow = try {
+      securePrefs.getString(PREF_PENDING_BROWSER_FLOW, null)
+    } catch (e: Exception) {
+      null
+    }
+    return securePrefs.edit().clear().apply {
+      if (pendingFlow != null) putString(PREF_PENDING_BROWSER_FLOW, pendingFlow)
+    }
+  }
+
+  private fun SecureStorage.Editor.putCredentials(
+    idToken: String?,
+    accessToken: String?,
+    userInfo: WritableMap?,
+    expiresAt: Long?
+  ) {
+    if (idToken != null) putString(PREF_ID_TOKEN, idToken) else remove(PREF_ID_TOKEN)
+    if (accessToken != null) putString(PREF_ACCESS_TOKEN, accessToken) else remove(PREF_ACCESS_TOKEN)
+    if (userInfo != null) putString(PREF_USER_INFO, userMapToJson(userInfo)) else remove(PREF_USER_INFO)
+    if (expiresAt != null) putLong(PREF_TOKEN_EXPIRES_AT, expiresAt) else remove(PREF_TOKEN_EXPIRES_AT)
+    putBoolean(PREF_IS_SIGNED_IN, idToken != null)
+  }
+
   private fun loadCredentialsSecurely(): Boolean {
     return try {
       if (!securePrefs.getBoolean(PREF_IS_SIGNED_IN, false)) {
@@ -2458,11 +2485,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       }
 
       return try {
-        val pendingFlow = if (askedByApp) null else securePrefs.getString(PREF_PENDING_BROWSER_FLOW, null)
-        val removed = securePrefs.edit()
-          .clear()
-          .apply { if (pendingFlow != null) putString(PREF_PENDING_BROWSER_FLOW, pendingFlow) }
-          .commit()
+        val removed = (if (askedByApp) securePrefs.edit().clear() else replaceSession()).commit()
         if (removed) {
           Log.d("GoogleAuth", "Credentials cleared from secure storage")
           null
