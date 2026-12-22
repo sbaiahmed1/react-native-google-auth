@@ -71,7 +71,7 @@ export const optionMapRows: FactRow[] = [
   { label: '`offlineAccess`', cells: ['Pass it to `requestAuthorization()` to ask for a `serverAuthCode`. The code can be `null` on iOS. The browser sign-in on Android rejects this option with `INVALID_CONFIG`.'] },
   {
     label: '`forceCodeForRefreshToken`',
-    cells: ['Pass `forceConsent: true` to `requestAuthorization()`. It has an effect only together with `offlineAccess: true`.'],
+    cells: ['Pass `forceConsent: true` to `requestAuthorization()`. It has an effect only together with `offlineAccess: true`, which the browser sign-in on Android rejects.'],
   },
   {
     label: '`accountName`',
