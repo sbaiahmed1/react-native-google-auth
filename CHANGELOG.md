@@ -1,11 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Bug Fixes
-
-* Fix public types resolving to nothing for consumers that resolve .web files first (moduleSuffixes)
-
 ## [2.0.0](https://github.com/sbaiahmed1/react-native-google-auth/compare/v1.4.0...v2.0.0) (2026-12-21)
 
 ### ⚠ BREAKING CHANGES
