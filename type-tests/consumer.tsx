@@ -62,6 +62,7 @@ interface PublicTypes {
   GoogleAuthButtonTheme: GoogleAuthButtonTheme;
   GoogleAuthButtonVariant: GoogleAuthButtonVariant;
   GoogleAuthErrorCode: GoogleAuthErrorCode;
+  GoogleAuthScopes: GoogleAuthScopes;
   GoogleAuthStatusCode: GoogleAuthStatusCode;
   NoSavedCredentialFound: NoSavedCredentialFound;
   OneTapResponse: OneTapResponse;
