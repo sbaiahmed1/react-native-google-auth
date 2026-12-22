@@ -50,6 +50,7 @@
     "example": "yarn workspace react-native-google-auth-example",
     "test": "jest",
     "typecheck": "tsc",
+    "typecheck:consumer": "tsc -p type-tests/tsconfig.json && tsc -p type-tests/tsconfig.web.json",
     "lint": "eslint \"**/*.{js,ts,tsx}\"",
     "lint:fix": "eslint \"**/*.{js,ts,tsx}\" --fix",
     "clean": "del-cli android/build example/android/build example/android/app/build example/ios/build lib",

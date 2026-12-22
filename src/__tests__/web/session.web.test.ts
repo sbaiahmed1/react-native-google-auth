@@ -1,5 +1,5 @@
 import { GoogleAuthErrorCodes } from '../../errors';
-import type GoogleAuthWebType from '../../NativeGoogleAuth.web';
+import type GoogleAuthWebType from '../../googleAuthModule.web';
 
 const CLIENT_ID = 'web-client.apps.googleusercontent.com';
 const STORAGE_KEY = 'react-native-google-auth:user';
@@ -49,7 +49,7 @@ beforeEach(async () => {
   localStorage.clear();
   gsi = installGsi();
   jest.isolateModules(() => {
-    GoogleAuthWeb = require('../../NativeGoogleAuth.web').default;
+    GoogleAuthWeb = require('../../googleAuthModule.web').default;
     webState = require('../../web/state').state;
   });
   await GoogleAuthWeb.configure({ webClientId: CLIENT_ID });
@@ -113,7 +113,7 @@ describe('session on the web', () => {
   it('signOut resolves before configure()', async () => {
     let fresh: typeof GoogleAuthWebType;
     jest.isolateModules(() => {
-      fresh = require('../../NativeGoogleAuth.web').default;
+      fresh = require('../../googleAuthModule.web').default;
     });
 
     await expect(fresh!.signOut()).resolves.toBeUndefined();
@@ -241,7 +241,7 @@ describe('restoring the session', () => {
 
   const reload = async (web: object = {}, hostedDomain?: string) => {
     jest.isolateModules(() => {
-      GoogleAuthWeb = require('../../NativeGoogleAuth.web').default;
+      GoogleAuthWeb = require('../../googleAuthModule.web').default;
     });
     await GoogleAuthWeb.configure({
       webClientId: CLIENT_ID,

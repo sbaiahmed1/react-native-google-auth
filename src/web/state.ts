@@ -1,4 +1,4 @@
-import type { SignInResponse, User } from '../NativeGoogleAuth';
+import type { SignInResponse, User } from '../types';
 import type {
   CredentialResponse,
   GoogleAccounts,

@@ -3,7 +3,7 @@ import {
   isNoSavedCredentialFoundResponse,
   isSuccessResponse,
 } from '../guards';
-import type { OneTapResponse } from '../NativeGoogleAuth';
+import type { OneTapResponse } from '../types';
 
 const success: OneTapResponse = {
   type: 'success',

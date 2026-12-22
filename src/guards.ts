@@ -2,7 +2,7 @@ import type {
   CancelledResponse,
   NoSavedCredentialFound,
   SignInResponse,
-} from './NativeGoogleAuth';
+} from './types';
 
 type AnyResponse = { type: string } | null | undefined;
 

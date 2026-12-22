@@ -1,4 +1,4 @@
-import type { User } from '../NativeGoogleAuth';
+import type { User } from '../types';
 
 /**
  * Remembers across reloads that a user signed in, so that signInSilently()

@@ -1,5 +1,5 @@
 import { GoogleAuthErrorCodes } from '../../errors';
-import type GoogleAuthWebType from '../../NativeGoogleAuth.web';
+import type GoogleAuthWebType from '../../googleAuthModule.web';
 import type { CodeClientConfig, TokenClientConfig } from '../../web/gsi';
 
 const CLIENT_ID = 'web-client.apps.googleusercontent.com';
@@ -61,7 +61,7 @@ beforeEach(() => {
   localStorage.clear();
   gsi = installGsi();
   jest.isolateModules(() => {
-    GoogleAuthWeb = require('../../NativeGoogleAuth.web').default;
+    GoogleAuthWeb = require('../../googleAuthModule.web').default;
   });
 });
 

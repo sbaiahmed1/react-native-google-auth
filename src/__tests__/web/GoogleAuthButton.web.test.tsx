@@ -1,6 +1,7 @@
 import { GoogleAuthErrorCodes } from '../../errors';
+import type { GoogleAuthButtonProps } from '../../buttonTypes';
 import type * as ButtonModule from '../../GoogleAuthButton.web';
-import type GoogleAuthWebType from '../../NativeGoogleAuth.web';
+import type GoogleAuthWebType from '../../googleAuthModule.web';
 import type { GsiButtonConfiguration } from '../../web/gsi';
 
 (
@@ -61,7 +62,7 @@ const configure = (extra: object = {}) =>
     } as Parameters<typeof GoogleAuthWeb.configure>[0])
   );
 
-const render = (props: ButtonModule.GoogleAuthButtonProps = {}) =>
+const render = (props: GoogleAuthButtonProps = {}) =>
   act(() => root.render(<GoogleAuthButton testID="button" {...props} />));
 
 const host = () =>
@@ -71,7 +72,7 @@ beforeEach(() => {
   localStorage.clear();
   gsi = installGsi();
   jest.isolateModules(() => {
-    GoogleAuthWeb = require('../../NativeGoogleAuth.web').default;
+    GoogleAuthWeb = require('../../googleAuthModule.web').default;
     GoogleAuthButton = require('../../GoogleAuthButton.web').GoogleAuthButton;
     webState = require('../../web/state').state;
     act = require('react').act;

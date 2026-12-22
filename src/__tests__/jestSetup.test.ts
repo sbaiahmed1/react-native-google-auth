@@ -7,7 +7,7 @@ import {
   mockUser,
 } from '../../jest/mock';
 import type { GoogleAuthNativeMethod } from '../../jest/mock';
-import type { Spec } from '../NativeGoogleAuth';
+import type { Spec } from '../types';
 import { GoogleAuth, isCancelledResponse, isSuccessResponse } from '../index';
 
 // Adding a method to the native Spec without listing it here fails typecheck,

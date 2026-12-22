@@ -1,4 +1,4 @@
-import type { ConfigureParams } from '../NativeGoogleAuth';
+import type { ConfigureParams } from '../types';
 
 /** Options that apply on the web only. iOS and Android never receive them. */
 export interface WebOptions {

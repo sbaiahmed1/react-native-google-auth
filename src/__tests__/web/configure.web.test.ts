@@ -1,5 +1,5 @@
 import { GoogleAuthErrorCodes } from '../../errors';
-import type GoogleAuthWebType from '../../NativeGoogleAuth.web';
+import type GoogleAuthWebType from '../../googleAuthModule.web';
 
 const SCRIPT = 'script[src="https://accounts.google.com/gsi/client"]';
 const CLIENT_ID = 'web-client.apps.googleusercontent.com';
@@ -17,7 +17,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   // A fresh module per test: the script loader remembers its first load
   jest.isolateModules(() => {
-    GoogleAuthWeb = require('../../NativeGoogleAuth.web').default;
+    GoogleAuthWeb = require('../../googleAuthModule.web').default;
     state = require('../../web/state').state;
   });
 });
