@@ -154,7 +154,7 @@ internal class SecureStorage(private val file: SharedPreferences, private val ci
   companion object {
     internal const val FILE = "com.googleauth.session"
     internal const val ENTRY = "session"
-    // Versions before 2.2.0 saved the session here with androidx.security-crypto
+    // Versions before 2.0.3 saved the session here with androidx.security-crypto
     internal const val OLD_FILE = "google_auth_secure_prefs"
 
     private var instance: SecureStorage? = null
