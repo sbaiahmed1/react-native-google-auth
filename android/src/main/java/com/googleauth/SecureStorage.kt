@@ -60,19 +60,24 @@ internal class SecureStorage(private val file: SharedPreferences, private val ci
     return emptyMap()
   }
 
-  private fun forgetKey() {
-    try {
+  private fun forgetKey(): Boolean {
+    return try {
       cipher.forgetKey()
+      true
     } catch (e: Exception) {
-      // What it encrypted is already removed
       Log.w("GoogleAuth", "Failed to delete the key of the saved session: " + e.javaClass.simpleName)
+      false
     }
   }
 
   @Synchronized
-  private fun write(clear: Boolean, changes: Map<String, Any?>, wait: Boolean): Boolean {
-    // Clearing needs no key, so signing out works when Keystore doesn't
-    val updated = (if (clear) emptyMap() else load()).toMutableMap()
+  private fun write(clear: Boolean, keep: String?, changes: Map<String, Any?>, wait: Boolean): Boolean {
+    val updated = when {
+      !clear -> load()
+      // This needs no key, so signing out works when Keystore doesn't
+      keep == null -> emptyMap()
+      else -> load().filterKeys { it == keep }
+    }.toMutableMap()
     changes.forEach { (key, value) -> if (value == null) updated.remove(key) else updated[key] = value }
 
     val text = when {
@@ -82,24 +87,38 @@ internal class SecureStorage(private val file: SharedPreferences, private val ci
       // write may have failed.
       updated == values && encrypted != null -> encrypted
       else -> {
-        // A new session gets a new key, also when signing out couldn't delete the old one
+        // The first save after signing out gets a new key, also when signing
+        // out couldn't delete the old one
         if (!file.contains(ENTRY)) forgetKey()
         cipher.encrypt(JSONObject(updated as Map<*, *>).toString())
       }
     }
-    val editor = file.edit()
-    if (text == null) editor.remove(ENTRY) else editor.putString(ENTRY, text)
-    values = updated
-    encrypted = text
-    val written = if (wait) editor.commit() else true.also { editor.apply() }
-    // Without the key, a copy of the file left on the disk can't be read either
-    if (clear && updated.isEmpty()) forgetKey()
+    val previous = file.getString(ENTRY, null)
+    val written = if (wait) put(text).commit() else true.also { put(text).apply() }
+    if (clear && updated.isEmpty()) {
+      values = updated
+      encrypted = null
+      // Without the key, a copy left on the disk can't be read either
+      return forgetKey() || written
+    }
+    if (written) {
+      values = updated
+      encrypted = text
+    } else {
+      // The preferences now have the change in memory only: go back to what is on the disk
+      put(previous).apply()
+    }
     return written
+  }
+
+  private fun put(text: String?): SharedPreferences.Editor {
+    return file.edit().apply { if (text == null) remove(ENTRY) else putString(ENTRY, text) }
   }
 
   /** Changes that are saved together. Works like [SharedPreferences.Editor]. */
   inner class Editor {
     private var clear = false
+    private var keep: String? = null
     private val changes = mutableMapOf<String, Any?>()
 
     fun putString(key: String, value: String) = apply { changes[key] = value }
@@ -107,15 +126,24 @@ internal class SecureStorage(private val file: SharedPreferences, private val ci
     fun putLong(key: String, value: Long) = apply { changes[key] = value }
     fun remove(key: String) = apply { changes[key] = null }
 
-    /** Remove everything that was saved before, and its key. */
-    fun clear() = apply { clear = true }
-
-    fun apply() {
-      write(clear, changes, wait = false)
+    /**
+     * Remove everything that was saved before, except the value of [keep]. When
+     * nothing is left, the key is deleted too.
+     */
+    fun clear(keep: String? = null) = apply {
+      clear = true
+      this.keep = keep
     }
 
-    /** Returns whether the change is on the disk. */
-    fun commit(): Boolean = write(clear, changes, wait = true)
+    fun apply() {
+      write(clear, keep, changes, wait = false)
+    }
+
+    /**
+     * Returns whether the change will still be there on the next launch. When
+     * not, nothing changed. After clearing everything, a deleted key is enough.
+     */
+    fun commit(): Boolean = write(clear, keep, changes, wait = true)
   }
 
   companion object {
