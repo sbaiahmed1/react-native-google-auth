@@ -68,10 +68,10 @@ export const optionMapRows: FactRow[] = [
     label: '`scopes`',
     cells: ['Pass the scopes to `requestAuthorization()`. In `configure()`, they apply only on iOS and in the browser sign-in on Android.'],
   },
-  { label: '`offlineAccess`', cells: ['Pass it to `requestAuthorization()` to ask for a `serverAuthCode`. The code can be `null` on iOS.'] },
+  { label: '`offlineAccess`', cells: ['Pass it to `requestAuthorization()` to ask for a `serverAuthCode`. The code can be `null` on iOS. The browser sign-in on Android rejects this option with `INVALID_CONFIG`.'] },
   {
     label: '`forceCodeForRefreshToken`',
-    cells: ['Pass `forceConsent: true` to `requestAuthorization()`, together with `offlineAccess: true`.'],
+    cells: ['Pass `forceConsent: true` to `requestAuthorization()`. It has an effect only together with `offlineAccess: true`.'],
   },
   {
     label: '`accountName`',
@@ -90,6 +90,6 @@ export const errorMapRows: FactRow[] = [
     cells: ['No error. Read `isAvailable` from `checkPlayServices()`.'],
   },
   { label: '`SIGN_IN_CANCELLED`', cells: ['No error. The sign-in resolves `cancelled`.'] },
-  { label: '`SIGN_IN_REQUIRED`', cells: ['No error. `signInSilently()` resolves `noSavedCredentialFound`.'] },
+  { label: '`SIGN_IN_REQUIRED`', cells: ['No error from `signInSilently()`, which resolves `noSavedCredentialFound`. On Android, `getTokens()` and `refreshTokens()` can still reject with `SIGN_IN_REQUIRED`. On iOS, they reject with `NOT_SIGNED_IN`.'] },
   { label: '`NULL_PRESENTER`', cells: ['`NO_ACTIVITY` on Android, and `NO_VIEW_CONTROLLER` on iOS.'] },
 ];
