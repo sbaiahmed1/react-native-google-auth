@@ -139,8 +139,9 @@ export interface ConfigureParams {
    *
    * Without this option, sign-in rejects on those devices. With it, the
    * library opens Google's sign-in page in a browser tab there. The ID token
-   * of a browser sign-in has this client ID as its audience, not the web
-   * client ID.
+   * of a browser sign-in has the web client ID as its audience, as on other
+   * devices. For that, this client and the web client must be in the same
+   * Google Cloud project: otherwise the sign-in rejects with `INVALID_CONFIG`.
    * @platform Android
    */
   androidBrowserClientId?: string;

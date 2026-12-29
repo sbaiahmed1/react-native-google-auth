@@ -62,7 +62,7 @@ export const configureOptions: PropRow[] = [
     default: 'from the Expo config plugin',
     platform: ['Android'],
     description:
-      'Turns on the browser sign-in for devices without Google Play services. Pass the Android client ID that has the custom URI scheme enabled.',
+      'Turns on the browser sign-in for devices without Google Play services. Pass the Android client ID that has the custom URI scheme enabled. It must be in the same Google Cloud project as the web client.',
   },
   {
     name: 'androidBrowserMode',
@@ -415,7 +415,7 @@ export const userFields: FactRow[] = [
 
 export const errorRows: FactRow[] = [
   { label: '`NOT_CONFIGURED`', cells: ['Means that a method was called before `configure()`.'] },
-  { label: '`INVALID_CONFIG`', cells: ["Means that `configure()` didn't find a client ID, or that an option isn't valid."] },
+  { label: '`INVALID_CONFIG`', cells: ["Means that `configure()` didn't find a client ID, that an option isn't valid, or that Google refused the web client ID as the audience of a browser sign-in on Android."] },
   { label: '`DEVELOPER_ERROR`', cells: ['Means that the OAuth setup is wrong on Android. The troubleshooting page lists what to check.'] },
   {
     label: '`IN_PROGRESS`',
