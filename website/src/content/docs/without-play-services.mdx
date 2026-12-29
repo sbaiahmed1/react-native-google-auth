@@ -82,6 +82,10 @@ The ID token of a browser sign-in has the **Android client ID** as its audience 
 
 Supabase and Firebase Authentication take a list of accepted client IDs. Add the Android client ID to it.
 
+By default, a device with Google Play services never signs in through the browser, so most development devices don't show this failure. To check your backend, pass `androidBrowserMode: 'always'` in a development build. Sign in, and send the ID token to your backend.
+
+In a debug build, the library logs a warning the first time the app signs in through the browser after it starts. The warning contains the audience of the ID token and your web client ID. It appears in the JavaScript console and in logcat.
+
 ## What differs from the normal sign-in
 
 - The user types their Google email and password in the browser, because the device has no Google Account to pick. The browser remembers the account for the next time.
