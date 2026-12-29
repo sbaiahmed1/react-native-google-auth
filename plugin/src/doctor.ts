@@ -172,6 +172,33 @@ const readApplicationId = (projectRoot: string): string | undefined => {
   return undefined;
 };
 
+/**
+ * The client ID of the browser sign-in, from the redirect scheme of its
+ * activity in AndroidManifest.xml. An app without the config plugin adds that
+ * activity by hand, and passes the client ID to configure() only.
+ */
+const readBrowserClientIdFromManifest = (
+  projectRoot: string
+): string | undefined => {
+  const manifest = readText(
+    path.join(
+      projectRoot,
+      'android',
+      'app',
+      'src',
+      'main',
+      'AndroidManifest.xml'
+    )
+  );
+  const activity = manifest?.match(
+    /<activity\b[^>]*com\.googleauth\.BrowserRedirectActivity[\s\S]*?<\/activity>/
+  )?.[0];
+  const scheme = activity?.match(
+    /android:scheme\s*=\s*["']com\.googleusercontent\.apps\.([^"']+)["']/
+  )?.[1];
+  return scheme ? `${scheme}${CLIENT_ID_SUFFIX}` : undefined;
+};
+
 /** The app folder of the iOS project: the one holding Info.plist. */
 const findIosInfoPlist = (projectRoot: string): string | undefined => {
   const iosDir = path.join(projectRoot, 'ios');
@@ -365,8 +392,11 @@ const readAndroidClients = (
   return { packageListed: matching.length > 0, hashes };
 };
 
-/** The number before the first dash: the Google Cloud project number. */
-const projectNumber = (clientId: string) => clientId.split('-')[0];
+/**
+ * The Google Cloud project number of a client ID: the digits it starts with.
+ * A client ID from before Google added a dash is that number, then the suffix.
+ */
+const projectNumber = (clientId: string) => clientId.match(/^\d+/)?.[0] ?? '';
 
 const checkClientIdFormat = (
   checks: Check[],
@@ -612,10 +642,12 @@ const checkAndroid = (
   }
 
   // The client of the browser sign-in, as the library finds it at runtime
-  // when configure() doesn't pass it
+  // when configure() doesn't pass it. An app that passes it to configure()
+  // only still registers its redirect scheme in the manifest.
   const browserClientId =
     plugin?.androidBrowserClientId ??
-    stringResource('google_auth_browser_client_id');
+    stringResource('google_auth_browser_client_id') ??
+    readBrowserClientIdFromManifest(projectRoot);
   if (browserClientId && !browserClientId.startsWith('@')) {
     checks.push({
       status: 'ok',

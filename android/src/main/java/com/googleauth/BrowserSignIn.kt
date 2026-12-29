@@ -196,8 +196,12 @@ internal object BrowserSignIn {
       "in the Google Cloud project of androidBrowserClientId."
   }
 
-  /** The number before the first dash of a client ID: the Google Cloud project number. */
-  fun projectNumber(clientId: String): String = clientId.trim().substringBefore('-')
+  /**
+   * The Google Cloud project number of a client ID: the digits it starts
+   * with. A client ID from before Google added a dash is that number
+   * followed by the Google suffix.
+   */
+  fun projectNumber(clientId: String): String = clientId.trim().takeWhile { it in '0'..'9' }
 
   /**
    * The audience to ask for in the ID token of a browser sign-in: the web
