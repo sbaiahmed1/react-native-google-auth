@@ -84,7 +84,7 @@ Supabase and Firebase Authentication take a list of accepted client IDs. Add the
 
 By default, a device with Google Play services never signs in through the browser, so most development devices don't show this failure. To check your backend, pass `androidBrowserMode: 'always'` in a development build. Sign in, and send the ID token to your backend.
 
-In a debug build, the library logs a warning the first time the app signs in through the browser after it starts. The warning contains the audience of the ID token and your web client ID. It appears in the JavaScript console and in logcat.
+In a debug build, the library checks the ID token of each sign-in and each `requestAuthorization()` call that goes through the browser. When its audience isn't your web client ID, the library logs a warning, once after each start of the app. The warning contains the audience of the ID token and your web client ID. It appears in the JavaScript console and in logcat.
 
 ## What differs from the normal sign-in
 
