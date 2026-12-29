@@ -94,7 +94,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
 
   // True once React Native has torn this instance down, for example on a
   // reload. The session then belongs to the instance that replaced it, and
-  // this one must not write it any more.
+  // this one must not save or remove it any more: not from an app lifecycle
+  // event, and not from a request that was still running. Set and checked
+  // under credentialLock, which every change of the session takes.
   @Volatile
   private var isInvalidated = false
 
@@ -131,7 +133,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   }
 
   private fun cleanUp() {
-    isInvalidated = true
+    // A change of the session that holds the lock finishes first. Every
+    // later one sees the flag.
+    synchronized(credentialLock) { isInvalidated = true }
     stopObservingAppLifecycle()
     reactApplicationContext.removeActivityEventListener(authorizationResultListener)
     reactApplicationContext.removeLifecycleEventListener(this)
@@ -192,7 +196,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     Log.d("GoogleAuth", "App backgrounded - saving credential state")
     // Ensure credentials are saved when app goes to background
     synchronized(credentialLock) {
-      if (cachedIdToken != null) {
+      if (!isInvalidated && cachedIdToken != null) {
         saveCredentialsSecurely(cachedIdToken, cachedAccessToken, cachedUserInfo, tokenExpiresAt)
       }
     }
@@ -323,6 +327,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
             // answer, not a reason to show a second dialog.
             throw e
           } catch (e: Exception) {
+            // After a reload, nobody waits for this sign-in any more
+            if (isInvalidated) throw e
             Log.d("GoogleAuth", "Silent sign-in failed, trying interactive: " + (e.localizedMessage ?: "Unknown error"))
             performInteractiveSignIn(activity, nonce)
           }
@@ -1123,6 +1129,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     )
 
     val grant = synchronized(credentialLock) {
+      throwIfInvalidated()
       // A sign-out or another sign-in since this request started wins
       if (isStale()) throw SessionChangedException()
       if (generation != null && sessionGeneration != generation) throw SessionChangedException()
@@ -1643,6 +1650,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         // Under the lock that saves tokens, so that a token renewed in the
         // meantime is not the one removed
         synchronized(credentialLock) {
+          throwIfInvalidated()
           if (cachedAccessToken == token) cachedAccessToken = null
           if (securePrefs.getString(PREF_ACCESS_TOKEN, null) == token) {
             securePrefs.edit().remove(PREF_ACCESS_TOKEN).putLong(PREF_ACCESS_EXPIRES_AT, 0).apply()
@@ -2309,6 +2317,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
 
           // Cache the ID token and parse expiration with thread safety
           synchronized(credentialLock) {
+            throwIfInvalidated()
             // A WritableMap can only be consumed once, so the cached copy and
             // the response copy are built separately.
             val cachedUser = buildUserMap(googleIdTokenCredential)
@@ -2456,6 +2465,15 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   }
   
   /**
+   * Call under credentialLock before the session is saved or removed. An
+   * instance that React Native tore down leaves the session to the instance
+   * that replaced it, also for a request that was still running.
+   */
+  private fun throwIfInvalidated() {
+    if (isInvalidated) throw InvalidatedException()
+  }
+
+  /**
    * Save a Credential Manager sign-in in place of the session before it. When
    * that fails, the old session is removed: it belongs to another sign-in, and
    * must not mix with this one or come back on the next launch. Throws when it
@@ -2539,6 +2557,9 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
    */
   private fun clearCredentialsSecurely(onlyForEmail: String? = null, askedByApp: Boolean = true): Any? {
     synchronized(credentialLock) {
+      // Nothing is touched: the counters and the expected redirect are those
+      // of the instance that replaced this one
+      if (isInvalidated) return InvalidatedException()
       if (onlyForEmail != null) {
         if (cachedUserInfo == null) {
           loadCredentialsSecurely()
@@ -2615,6 +2636,10 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   /** The session was signed out or replaced while a request for it was running. */
   private class SessionChangedException :
     Exception("The session changed while the request was running")
+
+  /** React Native tore this instance down while a request was running. */
+  private class InvalidatedException :
+    Exception("The app was reloaded while the request was running")
 
   /** Silent sign-in found no account that has already authorized this app. */
   private class NoSavedCredentialException : Exception("No saved credential found")
