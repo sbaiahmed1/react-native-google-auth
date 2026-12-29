@@ -18,7 +18,7 @@ This page moves an app from the free version of `@react-native-google-signin/goo
 
 On Android, the sign-in dialog looks different. This library uses Credential Manager, and the free version of google-signin uses the older Google Sign-In SDK.
 
-This library can also sign in through the browser, on Android devices without Google Play services. It is off until you set it up, and its ID tokens have the same audience as the others. [Devices without Google Play services](/react-native-google-auth/docs/without-play-services) lists what differs.
+This library can also sign in through the browser, on Android devices without Google Play services. It is off until you set it up. A sign-in through the browser returns an ID token with your web client ID as its audience, as every other sign-in does. [Devices without Google Play services](/react-native-google-auth/docs/without-play-services) lists what differs, and what an app that shipped with versions 2.0.0 to 2.0.3 of this library keeps on its backend.
 
 ## Replace the package
 

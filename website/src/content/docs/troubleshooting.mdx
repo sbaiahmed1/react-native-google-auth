@@ -59,7 +59,9 @@ Sign-in on Android uses Google Play services, which recent Huawei phones don't h
 
 The sign-in works in the app, and your backend refuses the ID token, only on the devices that sign in through the browser. In versions 2.0.0 to 2.0.3 of the library, the audience (`aud`) of that ID token is the **Android client ID**, not the web client ID.
 
-Update the library. A new sign-in then returns an ID token with the web client ID as its audience. A session that one of those versions saved keeps its audience until the user signs in again, so also add the Android client ID to the audiences your backend accepts. [Check the ID token on your backend](/react-native-google-auth/docs/without-play-services#check-the-id-token-on-your-backend) has the details.
+Update the library, and check that the web client and the Android client of `androidBrowserClientId` are in the same Google Cloud project. With clients of two projects, the sign-in now rejects with `INVALID_CONFIG`.
+
+A new sign-in then returns an ID token with the web client ID as its audience. A session that one of those versions saved keeps its audience until the user signs in again, so also add the Android client ID to the audiences your backend accepts. [Check the ID token on your backend](/react-native-google-auth/docs/without-play-services#check-the-id-token-on-your-backend) has the details.
 
 To check your backend on a device that has Google Play services, pass `androidBrowserMode: 'always'` to `configure()` in a development build. Sign in, and send the ID token to your backend.
 
