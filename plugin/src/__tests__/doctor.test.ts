@@ -501,6 +501,42 @@ describe('runDoctor with the Expo config plugin', () => {
     ).toMatchObject({ status: 'warning' });
   });
 
+  it('ignores a browser sign-in activity that is commented out in the manifest', () => {
+    appJson({ webClientId: WEB });
+    write(
+      'android/app/src/main/AndroidManifest.xml',
+      `<manifest><application>
+        <!--
+        <activity android:name="com.googleauth.BrowserRedirectActivity">
+          <intent-filter>
+            <data android:scheme="com.googleusercontent.apps.222-android" />
+          </intent-filter>
+        </activity>
+        -->
+      </application></manifest>`
+    );
+
+    const checks = run();
+
+    expect(find(checks, 'Browser sign-in client ID')).toBeUndefined();
+    expect(find(checks, 'different Google Cloud projects')).toBeUndefined();
+  });
+
+  it('warns about a browser sign-in client ID that points to another resource', () => {
+    appJson({ webClientId: WEB });
+    write(
+      'android/app/src/main/res/values/strings.xml',
+      '<resources><string name="google_auth_browser_client_id">@string/browser_client</string></resources>'
+    );
+
+    expect(
+      find(
+        run(),
+        'client ID of the browser sign-in points to @string/browser_client'
+      )
+    ).toMatchObject({ status: 'warning', platform: 'Android' });
+  });
+
   it('takes a client ID without a dash as a client of its project number', () => {
     appJson({
       webClientId: '111.apps.googleusercontent.com',

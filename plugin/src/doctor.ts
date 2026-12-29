@@ -190,7 +190,8 @@ const readBrowserClientIdFromManifest = (
       'AndroidManifest.xml'
     )
   );
-  const activity = manifest?.match(
+  // An entry that is commented out is not registered
+  const activity = (manifest ? withoutXmlComments(manifest) : undefined)?.match(
     /<activity\b[^>]*com\.googleauth\.BrowserRedirectActivity[\s\S]*?<\/activity>/
   )?.[0];
   const scheme = activity?.match(
@@ -648,7 +649,15 @@ const checkAndroid = (
     plugin?.androidBrowserClientId ??
     stringResource('google_auth_browser_client_id') ??
     readBrowserClientIdFromManifest(projectRoot);
-  if (browserClientId && !browserClientId.startsWith('@')) {
+  if (browserClientId?.startsWith('@')) {
+    // A reference to a resource outside res/values, such as a build variant's
+    checks.push({
+      status: 'warning',
+      platform: 'Android',
+      message: `The client ID of the browser sign-in points to ${browserClientId}, which the doctor can't find in res/values.`,
+      hint: 'Check that this resource holds the client ID of an "Android" OAuth client, from the Google Cloud project of the web client.',
+    });
+  } else if (browserClientId) {
     checks.push({
       status: 'ok',
       platform: 'Android',
