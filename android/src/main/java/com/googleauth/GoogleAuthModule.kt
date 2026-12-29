@@ -92,6 +92,12 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   // credentialLock. A sign-in that started before one must not undo it.
   private var signOutCount = 0L
 
+  // True once React Native has torn this instance down, for example on a
+  // reload. The session then belongs to the instance that replaced it, and
+  // this one must not write it any more.
+  @Volatile
+  private var isInvalidated = false
+
   // Authorization: the promise waiting for the consent screen to come back
   private val authorizationLock = Any()
   private var pendingAuthorizationPromise: Promise? = null
@@ -120,11 +126,13 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   // TurboModule teardown calls invalidate(); the legacy bridge calls
   // onCatalystInstanceDestroy(). Both end up in the same idempotent cleanup.
   override fun invalidate() {
-    cleanUpAuthorization()
+    cleanUp()
     super.invalidate()
   }
 
-  private fun cleanUpAuthorization() {
+  private fun cleanUp() {
+    isInvalidated = true
+    stopObservingAppLifecycle()
     reactApplicationContext.removeActivityEventListener(authorizationResultListener)
     reactApplicationContext.removeLifecycleEventListener(this)
     BrowserRedirect.setListener(null)
@@ -145,13 +153,24 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
 
   override fun onCatalystInstanceDestroy() {
     super.onCatalystInstanceDestroy()
-    cleanUpAuthorization()
-    // Remove lifecycle observer to prevent memory leaks
-    try {
-      ProcessLifecycleOwner.get().lifecycle.removeObserver(this)
-      Log.d("GoogleAuth", "Lifecycle observer removed successfully")
-    } catch (e: Exception) {
-      Log.w("GoogleAuth", "Failed to remove lifecycle observer: " + (e.localizedMessage ?: "Unknown error"))
+    cleanUp()
+  }
+
+  /**
+   * Stop following the app when it goes to the background. Without this, an
+   * instance that a reload replaced stays registered, and saves its old
+   * session over what the new instance did, such as a sign-out.
+   *
+   * The registry only takes calls on the main thread. The observer was added
+   * from a task on that thread too, so this task can't run before that one.
+   */
+  private fun stopObservingAppLifecycle() {
+    UiThreadUtil.runOnUiThread {
+      try {
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(this)
+      } catch (e: Exception) {
+        Log.w(NAME, "Failed to remove lifecycle observer: " + (e.localizedMessage ?: "Unknown error"))
+      }
     }
   }
   
@@ -161,12 +180,15 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   
   @OnLifecycleEvent(Lifecycle.Event.ON_START)
   fun onAppForegrounded() {
+    if (isInvalidated) return
     Log.d("GoogleAuth", "App foregrounded - checking credential state")
     // Optionally refresh credentials when app comes to foreground
   }
   
   @OnLifecycleEvent(Lifecycle.Event.ON_STOP)
   fun onAppBackgrounded() {
+    // An event can still arrive between the teardown and the removal above
+    if (isInvalidated) return
     Log.d("GoogleAuth", "App backgrounded - saving credential state")
     // Ensure credentials are saved when app goes to background
     synchronized(credentialLock) {
