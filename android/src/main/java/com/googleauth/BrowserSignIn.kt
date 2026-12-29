@@ -192,7 +192,45 @@ internal object BrowserSignIn {
   fun refusedAudienceMessage(reason: String?): String {
     val why = reason?.trim().orEmpty().ifEmpty { "No reason given." }
     return "Google refused the web client ID as the audience of the ID token: $why " +
-      "The web client ID and androidBrowserClientId must be clients of the same Google Cloud project."
+      "Check that the web client ID you configured is the ID of a client that exists, " +
+      "in the Google Cloud project of androidBrowserClientId."
+  }
+
+  /** The number before the first dash of a client ID: the Google Cloud project number. */
+  fun projectNumber(clientId: String): String = clientId.trim().substringBefore('-')
+
+  /**
+   * The audience to ask for in the ID token of a browser sign-in: the web
+   * client ID, which is the audience of a sign-in with Google Play services.
+   * A backend then accepts the ID tokens of both.
+   *
+   * Null when the browser sign-in uses the web client itself, and when the
+   * two clients are in two Google Cloud projects. Google gives one client as
+   * the audience of another only inside a project, and refuses the sign-in
+   * otherwise. Without an audience the sign-in works as it did before the
+   * library asked for one: the ID token has the client of the browser sign-in
+   * as its audience.
+   */
+  fun audienceFor(webClientId: String?, browserClientId: String?): String? {
+    val web = webClientId?.trim().orEmpty()
+    val browser = browserClientId?.trim().orEmpty()
+    if (web.isEmpty() || browser.isEmpty() || web == browser) return null
+    return web.takeIf { projectNumber(web) == projectNumber(browser) }
+  }
+
+  /**
+   * What to tell the developer when the two clients are in two Google Cloud
+   * projects, so that [audienceFor] gives no audience. Null otherwise.
+   */
+  fun twoProjectsWarning(webClientId: String?, browserClientId: String?): String? {
+    val web = webClientId?.trim().orEmpty()
+    val browser = browserClientId?.trim().orEmpty()
+    if (web.isEmpty() || browser.isEmpty() || web == browser) return null
+    if (projectNumber(web) == projectNumber(browser)) return null
+    return "[react-native-google-auth] The web client ID and androidBrowserClientId are clients of two Google Cloud " +
+      "projects. Google gives the web client ID as the audience (aud) of an ID token only inside one project, so " +
+      "the ID tokens of the browser sign-in have androidBrowserClientId as their audience. Accept both client IDs " +
+      "on your backend, or create both clients in one project. $AUDIENCE_DOCS_URL"
   }
 
   /**

@@ -284,8 +284,44 @@ class BrowserSignInTest {
     val message = BrowserSignIn.refusedAudienceMessage("The audience client and the client need to be in the same project.")
 
     assertTrue(message.startsWith("Google refused the web client ID as the audience of the ID token: The audience client"))
-    assertTrue(message.endsWith("must be clients of the same Google Cloud project."))
+    assertTrue(message.endsWith("in the Google Cloud project of androidBrowserClientId."))
     assertTrue(BrowserSignIn.refusedAudienceMessage(null).contains("No reason given."))
+  }
+
+  @Test
+  fun theProjectNumberIsTheNumberBeforeTheFirstDash() {
+    assertEquals("123", BrowserSignIn.projectNumber(clientId))
+    assertEquals("456", BrowserSignIn.projectNumber(" 456-def-ghi.apps.googleusercontent.com "))
+  }
+
+  @Test
+  fun clientsOfOneProjectGetTheWebClientAsAudience() {
+    val webOfSameProject = "123-web.apps.googleusercontent.com"
+
+    assertEquals(webOfSameProject, BrowserSignIn.audienceFor(webOfSameProject, clientId))
+    assertNull(BrowserSignIn.twoProjectsWarning(webOfSameProject, clientId))
+  }
+
+  @Test
+  fun clientsOfTwoProjectsGetNoAudienceAndAWarning() {
+    // Google would refuse the sign-in. Without an audience it works as before.
+    assertNull(BrowserSignIn.audienceFor(webClientId, clientId))
+
+    val warning = BrowserSignIn.twoProjectsWarning(webClientId, clientId)
+    assertTrue(warning!!.contains("clients of two Google Cloud projects"))
+    assertTrue(warning.contains("Accept both client IDs on your backend, or create both clients in one project."))
+    assertTrue(warning.contains("/docs/without-play-services#check-the-id-token-on-your-backend"))
+  }
+
+  @Test
+  fun theWebClientItselfOrAMissingClientGetsNoAudienceAndNoWarning() {
+    assertNull(BrowserSignIn.audienceFor(clientId, clientId))
+    assertNull(BrowserSignIn.audienceFor(null, clientId))
+    assertNull(BrowserSignIn.audienceFor(" ", clientId))
+    assertNull(BrowserSignIn.audienceFor(webClientId, null))
+    assertNull(BrowserSignIn.twoProjectsWarning(clientId, clientId))
+    assertNull(BrowserSignIn.twoProjectsWarning(null, clientId))
+    assertNull(BrowserSignIn.twoProjectsWarning(webClientId, null))
   }
 
   @Test
