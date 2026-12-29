@@ -822,7 +822,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       return false
     }
 
-    val flow = BrowserSignIn.newFlow(redirectUri, nonce, scopes.distinct(), purpose, expectedUserId)
+    val flow = BrowserSignIn.newFlow(redirectUri, nonce, scopes.distinct(), purpose, expectedUserId, browserAudience())
     val pending = PendingBrowser(flow, promise, generationFor(purpose), currentSignOutCount())
     val replaced: PendingBrowser?
     synchronized(browserLock) {
@@ -931,6 +931,16 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
             finishBrowser(pending) {
               it.reject("HOSTED_DOMAIN_MISMATCH", e.message ?: "The account is not in the configured hosted domain")
             }
+          } catch (e: OAuthException) {
+            Log.e(NAME, "Browser sign-in failed: " + (e.localizedMessage ?: "Unknown error"))
+            finishBrowser(pending) {
+              if (e.error == BrowserSignIn.ERROR_INVALID_AUDIENCE) {
+                // The setup is wrong, and no second request can save this sign-in
+                it.reject("INVALID_CONFIG", BrowserSignIn.refusedAudienceMessage(e.description))
+              } else {
+                it.reject(pending.errorCode, "Sign in failed: " + (e.localizedMessage ?: "Unknown error"))
+              }
+            }
           } catch (e: Exception) {
             Log.e(NAME, "Browser sign-in failed: " + (e.localizedMessage ?: "Unknown error"))
             finishBrowser(pending) {
@@ -957,7 +967,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       return
     }
     val old = pending.flow
-    val flow = BrowserSignIn.newFlow(old.redirectUri, old.nonce, old.scopes, old.purpose, old.expectedUserId)
+    val flow = BrowserSignIn.newFlow(old.redirectUri, old.nonce, old.scopes, old.purpose, old.expectedUserId, old.audience)
     val next = PendingBrowser(flow, pending.promise, pending.generation, pending.signOuts)
     next.askedForConsent = true
     synchronized(browserLock) {
@@ -1181,17 +1191,24 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     val generation: Long
     val refreshToken: String
     val userId: String?
+    val audience: String?
     synchronized(credentialLock) {
       if (!isBrowserSession()) return null
       if (cachedUserInfo == null) loadCredentialsSecurely()
       generation = sessionGeneration
       refreshToken = securePrefs.getString(PREF_REFRESH_TOKEN, null) ?: return null
       userId = cachedUserInfo?.getString("id")
+      // A session keeps the audience it was created with. One from before
+      // the library asked for an audience has none, until the next sign-in.
+      audience = BrowserSignIn.audienceToRenew(
+        cachedIdToken?.let { decodeIdTokenPayload(it) }?.optNonEmptyString("aud"),
+        clientId
+      )
     }
 
     return try {
       saveBrowserTokens(
-        tokens = BrowserTokenClient.refresh(clientId, refreshToken),
+        tokens = BrowserTokenClient.refresh(clientId, refreshToken, audience),
         expectedNonce = null,
         expectedUserId = userId,
         generation = generation,
@@ -1199,9 +1216,12 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       )
     } catch (e: OAuthException) {
       // Any other answer, such as a server error, says nothing about the session
-      if (e.error != "invalid_grant") throw e
-      // The user removed the app's access, or the token expired. A session
-      // that was saved since is another one, and stays.
+      if (e.error != "invalid_grant" && e.error != BrowserSignIn.ERROR_INVALID_AUDIENCE) throw e
+      // The user removed the app's access, or the token expired. Or the
+      // client that the session's ID tokens are for is gone: the session
+      // can't be renewed for it, and the next sign-in asks for the client of
+      // the current setup. A session that was saved since is another one,
+      // and stays.
       synchronized(credentialLock) {
         if (sessionGeneration != generation) return null
         Log.d(NAME, "The saved browser session is no longer valid")
@@ -1210,6 +1230,14 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       null
     }
   }
+
+  /**
+   * The audience to ask for in the ID token of a browser sign-in: the web
+   * client ID, which is the audience of a sign-in with Google Play services.
+   * A backend then accepts the ID tokens of both. Null when the browser
+   * sign-in uses that client itself.
+   */
+  private fun browserAudience(): String? = getClientId()?.takeIf { it != browserClientId }
 
   /** Whether the tokens of the browser session have expired, or are about to. */
   private fun browserTokensNeedRenewal(): Boolean {
@@ -1363,6 +1391,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         put("scopes", flow.scopes.joinToString(" "))
         put("purpose", flow.purpose.name)
         put("expectedUserId", flow.expectedUserId ?: JSONObject.NULL)
+        put("audience", flow.audience ?: JSONObject.NULL)
       }
       securePrefs.edit().putString(PREF_PENDING_BROWSER_FLOW, json.toString()).apply()
     } catch (e: Exception) {
@@ -1382,7 +1411,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
         nonce = json.optNonEmptyString("nonce"),
         scopes = json.optString("scopes", "").split(' ').filter { it.isNotBlank() },
         purpose = BrowserSignIn.Purpose.valueOf(json.getString("purpose")),
-        expectedUserId = json.optNonEmptyString("expectedUserId")
+        expectedUserId = json.optNonEmptyString("expectedUserId"),
+        audience = json.optNonEmptyString("audience")
       )
     } catch (e: Exception) {
       null

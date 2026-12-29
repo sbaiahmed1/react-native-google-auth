@@ -27,6 +27,9 @@ internal object BrowserSignIn {
   /** Shows the consent screen again. Google then returns a refresh token again. */
   const val PROMPT_CONSENT = "consent"
 
+  /** The token endpoint's answer to an audience that is no client of the same Google Cloud project. */
+  const val ERROR_INVALID_AUDIENCE = "invalid_audience"
+
   private const val CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
   private const val REDIRECT_PATH = ":/oauth2redirect"
 
@@ -42,7 +45,13 @@ internal object BrowserSignIn {
     val scopes: List<String>,
     val purpose: Purpose = Purpose.SIGN_IN,
     /** The account an authorization is for. A sign-in accepts any account. */
-    val expectedUserId: String? = null
+    val expectedUserId: String? = null,
+    /**
+     * The client ID to get as the audience of the ID token: the web client ID,
+     * as in a sign-in with Google Play services. Without one, the audience is
+     * the client ID of the browser sign-in.
+     */
+    val audience: String? = null
   )
 
   /** What the redirect from Google says. */
@@ -74,6 +83,7 @@ internal object BrowserSignIn {
     scopes: List<String>,
     purpose: Purpose = Purpose.SIGN_IN,
     expectedUserId: String? = null,
+    audience: String? = null,
     random: SecureRandom = SecureRandom()
   ): PendingFlow {
     return PendingFlow(
@@ -83,7 +93,8 @@ internal object BrowserSignIn {
       nonce = nonce,
       scopes = scopes,
       purpose = purpose,
-      expectedUserId = expectedUserId
+      expectedUserId = expectedUserId,
+      audience = audience?.takeIf { it.isNotBlank() }
     )
   }
 
@@ -109,6 +120,7 @@ internal object BrowserSignIn {
       "include_granted_scopes" to "true"
     )
     flow.nonce?.let { params["nonce"] = it }
+    flow.audience?.let { params["audience"] = it }
     hostedDomain?.takeIf { it.isNotBlank() }?.let { params["hd"] = it }
     loginHint?.takeIf { it.isNotBlank() }?.let { params["login_hint"] = it }
     prompt?.let { params["prompt"] = it }
@@ -144,29 +156,52 @@ internal object BrowserSignIn {
     return if (code.isNullOrEmpty()) RedirectResult.Failed("Google returned no authorization code") else RedirectResult.Code(code)
   }
 
-  /** The body that exchanges the code for tokens. An Android client has no secret. */
+  /**
+   * The body that exchanges the code for tokens. An Android client has no
+   * secret. With an audience in the flow, the ID token gets that client ID
+   * as its audience.
+   */
   fun codeExchangeBody(clientId: String, code: String, flow: PendingFlow): String {
-    return formEncode(
-      linkedMapOf(
-        "client_id" to clientId,
-        "code" to code,
-        "code_verifier" to flow.codeVerifier,
-        "grant_type" to "authorization_code",
-        "redirect_uri" to flow.redirectUri
-      )
+    val params = linkedMapOf(
+      "client_id" to clientId,
+      "code" to code,
+      "code_verifier" to flow.codeVerifier,
+      "grant_type" to "authorization_code",
+      "redirect_uri" to flow.redirectUri
     )
+    flow.audience?.let { params["audience"] = it }
+    return formEncode(params)
   }
 
-  /** The body that gets new tokens from a refresh token. */
-  fun refreshBody(clientId: String, refreshToken: String): String {
-    return formEncode(
-      linkedMapOf(
-        "client_id" to clientId,
-        "grant_type" to "refresh_token",
-        "refresh_token" to refreshToken
-      )
+  /** The body that gets new tokens from a refresh token. With an [audience], as [codeExchangeBody]. */
+  fun refreshBody(clientId: String, refreshToken: String, audience: String? = null): String {
+    val params = linkedMapOf(
+      "client_id" to clientId,
+      "grant_type" to "refresh_token",
+      "refresh_token" to refreshToken
     )
+    audience?.let { params["audience"] = it }
+    return formEncode(params)
   }
+
+  /**
+   * What to tell the developer when Google refuses the audience of a sign-in.
+   * A second request without the audience can't save the sign-in: Google
+   * accepts the code of a sign-in once. [reason] is Google's own sentence.
+   */
+  fun refusedAudienceMessage(reason: String?): String {
+    val why = reason?.trim().orEmpty().ifEmpty { "No reason given." }
+    return "Google refused the web client ID as the audience of the ID token: $why " +
+      "The web client ID and androidBrowserClientId must be clients of the same Google Cloud project."
+  }
+
+  /**
+   * The audience to renew a session with: the one its ID token has, when
+   * that is not the client of the browser sign-in itself. A session keeps
+   * the audience it was created with.
+   */
+  fun audienceToRenew(idTokenAudience: String?, clientId: String): String? =
+    idTokenAudience?.takeIf { it.isNotBlank() && it != clientId }
 
   fun revocationBody(token: String): String = formEncode(linkedMapOf("token" to token))
 
