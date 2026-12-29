@@ -289,9 +289,20 @@ class BrowserSignInTest {
   }
 
   @Test
-  fun theProjectNumberIsTheNumberBeforeTheFirstDash() {
+  fun theProjectNumberIsTheDigitsAClientIdStartsWith() {
     assertEquals("123", BrowserSignIn.projectNumber(clientId))
     assertEquals("456", BrowserSignIn.projectNumber(" 456-def-ghi.apps.googleusercontent.com "))
+    // A client ID from before Google added the dash
+    assertEquals("123", BrowserSignIn.projectNumber("123.apps.googleusercontent.com"))
+  }
+
+  @Test
+  fun aClientIdWithoutADashIsInTheProjectOfItsNumber() {
+    val oldWebClient = "123.apps.googleusercontent.com"
+
+    assertEquals(oldWebClient, BrowserSignIn.audienceFor(oldWebClient, clientId))
+    assertNull(BrowserSignIn.twoProjectsWarning(oldWebClient, clientId))
+    assertNull(BrowserSignIn.audienceFor("456.apps.googleusercontent.com", clientId))
   }
 
   @Test

@@ -475,6 +475,42 @@ describe('runDoctor with the Expo config plugin', () => {
     ).toMatchObject({ status: 'warning' });
   });
 
+  it('reads the browser sign-in client from the redirect scheme in the manifest', () => {
+    appJson({ webClientId: WEB });
+    write(
+      'android/app/src/main/AndroidManifest.xml',
+      `<manifest><application>
+        <activity android:name=".MainActivity" />
+        <activity
+          android:name="com.googleauth.BrowserRedirectActivity"
+          android:exported="true">
+          <intent-filter>
+            <data android:scheme="com.googleusercontent.apps.222-android" />
+          </intent-filter>
+        </activity>
+      </application></manifest>`
+    );
+
+    const checks = run();
+
+    expect(find(checks, 'Browser sign-in client ID')?.message).toContain(
+      '222-android.apps.googleusercontent.com'
+    );
+    expect(
+      find(checks, 'the client ID of the browser sign-in come from different')
+    ).toMatchObject({ status: 'warning' });
+  });
+
+  it('takes a client ID without a dash as a client of its project number', () => {
+    appJson({
+      webClientId: '111.apps.googleusercontent.com',
+      iosClientId: IOS,
+      androidBrowserClientId: '111-android.apps.googleusercontent.com',
+    });
+
+    expect(find(run(), 'different Google Cloud projects')).toBeUndefined();
+  });
+
   it('reports a client ID without the Google suffix', () => {
     appJson({ webClientId: '111-web', iosClientId: IOS });
 
