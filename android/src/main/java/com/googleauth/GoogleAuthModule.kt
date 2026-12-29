@@ -85,6 +85,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   private var browserCancellation: Runnable? = null
   // The warning about the audience of a browser ID token shows once
   private val warnedAboutBrowserAudience = java.util.concurrent.atomic.AtomicBoolean(false)
+  // So does the warning about clients of two Google Cloud projects
+  private val warnedAboutTwoProjects = java.util.concurrent.atomic.AtomicBoolean(false)
   // Counts the sessions of this process, under credentialLock. Work that
   // started for one session must not save its result over another.
   private var sessionGeneration = 0L
@@ -275,6 +277,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       browserClientId = requestedBrowserClientId
       browserRedirectUri = params.getString("androidBrowserRedirectUri")?.takeIf { it.isNotBlank() }
         ?: requestedBrowserClientId?.let { BrowserSignIn.defaultRedirectUri(it) }
+      warnAboutTwoProjects(clientId)
 
       credentialManager = CredentialManager.create(reactApplicationContext)
       isConfigured = true
@@ -1182,16 +1185,40 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
    * that sign in through the browser, so it is easy to miss before a release.
    */
   private fun warnAboutBrowserAudience(audience: String?) {
-    val isDebuggable = (reactApplicationContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-    if (!isDebuggable) return
+    if (!isDebuggableApp()) return
     val message = BrowserSignIn.audienceWarning(audience, getClientId()) ?: return
     if (!warnedAboutBrowserAudience.compareAndSet(false, true)) return
-    try {
-      // To the JavaScript console, where LogBox shows it, and to logcat
-      RNLog.w(reactApplicationContext, message)
-    } catch (e: Exception) {
-      Log.w(NAME, message)
+    warnDeveloper(message)
+  }
+
+  /**
+   * Tell the developer once that the web client and the client of the browser
+   * sign-in are in two Google Cloud projects, so that the ID tokens of the
+   * browser sign-in don't get the web client ID as their audience. It is said
+   * at configure(), which every device runs: a sign-in through the browser
+   * only happens on a few of them.
+   */
+  private fun warnAboutTwoProjects(webClientId: String?) {
+    val message = BrowserSignIn.twoProjectsWarning(webClientId, browserClientId) ?: return
+    if (!warnedAboutTwoProjects.compareAndSet(false, true)) return
+    warnDeveloper(message)
+  }
+
+  private fun isDebuggableApp(): Boolean =
+    (reactApplicationContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+  /** A warning in logcat, and in a debug build also in the JavaScript console, where LogBox shows it. */
+  private fun warnDeveloper(message: String) {
+    if (isDebuggableApp()) {
+      try {
+        // Logs to both
+        RNLog.w(reactApplicationContext, message)
+        return
+      } catch (e: Exception) {
+        // Logged below
+      }
     }
+    Log.w(NAME, message)
   }
 
   /** The saved browser session, read in one go. Null when there is none. */
@@ -1260,13 +1287,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  /**
-   * The audience to ask for in the ID token of a browser sign-in: the web
-   * client ID, which is the audience of a sign-in with Google Play services.
-   * A backend then accepts the ID tokens of both. Null when the browser
-   * sign-in uses that client itself.
-   */
-  private fun browserAudience(): String? = getClientId()?.takeIf { it != browserClientId }
+  /** The audience to ask for in the ID token of a browser sign-in, if any. See [BrowserSignIn.audienceFor]. */
+  private fun browserAudience(): String? = BrowserSignIn.audienceFor(getClientId(), browserClientId)
 
   /** Whether the tokens of the browser session have expired, or are about to. */
   private fun browserTokensNeedRenewal(): Boolean {
