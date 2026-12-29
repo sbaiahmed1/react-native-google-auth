@@ -57,9 +57,18 @@ Sign-in on Android uses Google Play services, which recent Huawei phones don't h
 
 ### Your backend refuses the ID token on a device without Google Play services
 
-The sign-in works in the app, and your backend refuses the ID token, only on the devices that sign in through the browser. The ID token of a browser sign-in has the **Android client ID** as its audience (`aud`), not the web client ID. Add the Android client ID to the audiences your backend accepts, as [Check the ID token on your backend](/react-native-google-auth/docs/without-play-services#check-the-id-token-on-your-backend) shows.
+The sign-in works in the app, and your backend refuses the ID token, only on the devices that sign in through the browser. In versions 2.0.0 to 2.0.3 of the library, the audience (`aud`) of that ID token is the **Android client ID**, not the web client ID.
 
-To see this on a device that has Google Play services, pass `androidBrowserMode: 'always'` to `configure()` in a development build. Sign in, and send the ID token to your backend.
+Update the library. A new sign-in then returns an ID token with the web client ID as its audience. A session that one of those versions saved keeps its audience until the user signs in again, so also add the Android client ID to the audiences your backend accepts. [Check the ID token on your backend](/react-native-google-auth/docs/without-play-services#check-the-id-token-on-your-backend) has the details.
+
+To check your backend on a device that has Google Play services, pass `androidBrowserMode: 'always'` to `configure()` in a development build. Sign in, and send the ID token to your backend.
+
+### The sign-in rejects with INVALID_CONFIG on a device without Google Play services
+
+Google refused your web client ID as the audience of the ID token. The message of the error has Google's reason. Check these points:
+
+- The web client ID you configured is the ID of a client that exists.
+- The web client and the Android client of `androidBrowserClientId` are in the same Google Cloud project.
 
 ### The app doesn't return from the Google sign-in screen on iOS
 
