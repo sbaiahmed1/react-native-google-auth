@@ -433,6 +433,48 @@ describe('runDoctor with the Expo config plugin', () => {
     });
   });
 
+  it('warns about a browser sign-in client from another project', () => {
+    appJson({
+      webClientId: WEB,
+      androidBrowserClientId: '222-android.apps.googleusercontent.com',
+    });
+
+    const checks = run();
+
+    expect(find(checks, 'Browser sign-in client ID')?.message).toContain(
+      '222-android.apps.googleusercontent.com'
+    );
+    expect(
+      find(checks, 'the client ID of the browser sign-in come from different')
+    ).toMatchObject({ status: 'warning', platform: 'Android' });
+  });
+
+  it('accepts a browser sign-in client from the project of the web client', () => {
+    appJson({
+      webClientId: WEB,
+      androidBrowserClientId: '111-android.apps.googleusercontent.com',
+    });
+
+    const checks = run();
+
+    expect(find(checks, 'Browser sign-in client ID')).toMatchObject({
+      status: 'ok',
+    });
+    expect(find(checks, 'different Google Cloud projects')).toBeUndefined();
+  });
+
+  it('reads the browser sign-in client that the plugin wrote to strings.xml', () => {
+    appJson({ webClientId: WEB });
+    write(
+      'android/app/src/main/res/values/strings.xml',
+      '<resources><string name="google_auth_browser_client_id">222-android.apps.googleusercontent.com</string></resources>'
+    );
+
+    expect(
+      find(run(), 'the client ID of the browser sign-in come from different')
+    ).toMatchObject({ status: 'warning' });
+  });
+
   it('reports a client ID without the Google suffix', () => {
     appJson({ webClientId: '111-web', iosClientId: IOS });
 
