@@ -611,6 +611,25 @@ const checkAndroid = (
     });
   }
 
+  // The client of the browser sign-in, as the library finds it at runtime
+  // when configure() doesn't pass it
+  const browserClientId =
+    plugin?.androidBrowserClientId ??
+    stringResource('google_auth_browser_client_id');
+  if (browserClientId && !browserClientId.startsWith('@')) {
+    checks.push({
+      status: 'ok',
+      platform: 'Android',
+      message: `Browser sign-in client ID: ${browserClientId}.`,
+    });
+    checkClientIdFormat(
+      checks,
+      'Android',
+      'The client ID of the browser sign-in',
+      browserClientId
+    );
+  }
+
   const registered = servicesJson
     ? readAndroidClients(servicesJson, packageName)
     : undefined;
@@ -773,6 +792,21 @@ const checkClientIdPair = (checks: Check[], checksSoFar: Check[]) => {
       .replace(/\.$/, '');
   const web = find('Web client ID: ');
   const ios = find('iOS client ID: ');
+  const browser = find('Browser sign-in client ID: ');
+  if (
+    web &&
+    browser &&
+    web !== browser &&
+    projectNumber(web) !== projectNumber(browser)
+  ) {
+    checks.push({
+      status: 'warning',
+      platform: 'Android',
+      message:
+        'The web client ID and the client ID of the browser sign-in come from different Google Cloud projects.',
+      hint: 'Create both in the same project. Otherwise the ID tokens of the browser sign-in have the Android client ID as their audience, and your server has to accept both client IDs.',
+    });
+  }
   if (!web || !ios) {
     return;
   }
