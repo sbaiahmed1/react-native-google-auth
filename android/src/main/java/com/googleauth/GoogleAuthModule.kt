@@ -8,6 +8,7 @@ import android.os.Looper
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleObserver
@@ -23,6 +24,7 @@ import androidx.credentials.exceptions.GetCredentialCustomException
 import androidx.credentials.exceptions.NoCredentialException
 import com.facebook.react.bridge.*
 import com.facebook.react.module.annotations.ReactModule
+import com.facebook.react.util.RNLog
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
@@ -81,6 +83,8 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
   private var pendingBrowser: PendingBrowser? = null
   private val mainHandler = Handler(Looper.getMainLooper())
   private var browserCancellation: Runnable? = null
+  // The warning about the audience of a browser ID token shows once
+  private val warnedAboutBrowserAudience = java.util.concurrent.atomic.AtomicBoolean(false)
   // Counts the sessions of this process, under credentialLock. Work that
   // started for one session must not save its result over another.
   private var sessionGeneration = 0L
@@ -1086,7 +1090,7 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       "givenName" to claims.optNonEmptyString("given_name")
     )
 
-    synchronized(credentialLock) {
+    val grant = synchronized(credentialLock) {
       // A sign-out or another sign-in since this request started wins
       if (isStale()) throw SessionChangedException()
       if (generation != null && sessionGeneration != generation) throw SessionChangedException()
@@ -1126,7 +1130,28 @@ class GoogleAuthModule(reactContext: ReactApplicationContext) :
       // Requests that started for the session before this one are now stale
       if (isNewGrant) sessionGeneration++
 
-      return BrowserGrant(idToken, cachedAccessToken, user, grantedScopes, tokenExpiresAt)
+      BrowserGrant(idToken, cachedAccessToken, user, grantedScopes, tokenExpiresAt)
+    }
+    if (isNewGrant) warnAboutBrowserAudience(claims.optNonEmptyString("aud"))
+    return grant
+  }
+
+  /**
+   * In a debug build, tell the developer once that the ID token of a browser
+   * sign-in has another audience than the web client ID. A backend that
+   * accepts only the web client ID refuses the token, and only on the devices
+   * that sign in through the browser, so it is easy to miss before a release.
+   */
+  private fun warnAboutBrowserAudience(audience: String?) {
+    val isDebuggable = (reactApplicationContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    if (!isDebuggable) return
+    val message = BrowserSignIn.audienceWarning(audience, getClientId()) ?: return
+    if (!warnedAboutBrowserAudience.compareAndSet(false, true)) return
+    try {
+      // To the JavaScript console, where LogBox shows it, and to logcat
+      RNLog.w(reactApplicationContext, message)
+    } catch (e: Exception) {
+      Log.w(NAME, message)
     }
   }
 

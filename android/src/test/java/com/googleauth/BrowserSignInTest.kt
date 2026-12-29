@@ -246,6 +246,35 @@ class BrowserSignInTest {
   }
 
   @Test
+  fun anIdTokenWithTheAndroidClientAsAudienceGetsAWarningThatNamesBothClients() {
+    val webClientId = "456-def.apps.googleusercontent.com"
+
+    val warning = BrowserSignIn.audienceWarning(clientId, webClientId)
+
+    assertTrue(warning!!.contains("has the audience (aud) $clientId, not the web client ID $webClientId."))
+    assertTrue(warning.contains("Add $clientId to the audiences your backend accepts."))
+    assertTrue(warning.contains("/docs/without-play-services#check-the-id-token-on-your-backend"))
+  }
+
+  @Test
+  fun anIdTokenWithTheWebClientAsAudienceGetsNoWarning() {
+    assertNull(BrowserSignIn.audienceWarning(clientId, clientId))
+  }
+
+  @Test
+  fun anIdTokenWithoutAnAudienceGetsNoWarning() {
+    assertNull(BrowserSignIn.audienceWarning(null, clientId))
+    assertNull(BrowserSignIn.audienceWarning("", clientId))
+  }
+
+  @Test
+  fun theWarningStillShowsWhenTheWebClientIdIsUnknown() {
+    val warning = BrowserSignIn.audienceWarning(clientId, null)
+
+    assertTrue(warning!!.contains("has the audience (aud) $clientId, not the web client ID."))
+  }
+
+  @Test
   fun grantedScopesCoverARequestOnlyWhenEveryScopeIsThere() {
     val granted = "openid email https://www.googleapis.com/auth/drive.readonly"
 

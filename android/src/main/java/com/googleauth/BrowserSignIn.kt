@@ -200,6 +200,23 @@ internal object BrowserSignIn {
     return wanted.all { it in have }
   }
 
+  /**
+   * What to tell the developer about the audience of the ID token of a browser
+   * sign-in. Null when the audience is the client ID of the normal sign-in,
+   * which is the one a backend already accepts.
+   */
+  fun audienceWarning(audience: String?, webClientId: String?): String? {
+    if (audience.isNullOrBlank() || audience == webClientId) return null
+    val expected = if (webClientId.isNullOrBlank()) "the web client ID" else "the web client ID $webClientId"
+    return "[react-native-google-auth] The ID token of this browser sign-in has the audience (aud) $audience, " +
+      "not $expected. A backend that accepts only the web client ID refuses this token. " +
+      "Add $audience to the audiences your backend accepts. " +
+      "This warning shows in debug builds only. $AUDIENCE_DOCS_URL"
+  }
+
+  private const val AUDIENCE_DOCS_URL =
+    "https://sbaiahmed1.github.io/react-native-google-auth/docs/without-play-services#check-the-id-token-on-your-backend"
+
   private fun randomToken(random: SecureRandom, byteCount: Int): String {
     val bytes = ByteArray(byteCount)
     random.nextBytes(bytes)
