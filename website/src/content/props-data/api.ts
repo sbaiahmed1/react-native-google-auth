@@ -62,7 +62,7 @@ export const configureOptions: PropRow[] = [
     default: 'from the Expo config plugin',
     platform: ['Android'],
     description:
-      'Turns on the browser sign-in for devices without Google Play services. Pass the Android client ID that has the custom URI scheme enabled. It must be in the same Google Cloud project as the web client.',
+      'Turns on the browser sign-in for devices without Google Play services. Pass the Android client ID that has the custom URI scheme enabled. Take it from the Google Cloud project of the web client, so that the ID tokens have the web client ID as their audience.',
   },
   {
     name: 'androidBrowserMode',

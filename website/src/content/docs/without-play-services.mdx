@@ -11,7 +11,7 @@ The browser sign-in is off until you set it up. Devices with Google Play service
 
 ## Create the client ID
 
-The browser sign-in uses an **Android** OAuth client, not the web client. The Android client must be in the same Google Cloud project as your web client.
+The browser sign-in uses an **Android** OAuth client, not the web client. Take the Android client from the same Google Cloud project as your web client, so that your backend gets the same ID tokens from every device.
 
 1. Open [Google Cloud console](https://console.cloud.google.com/apis/credentials) and select the Android client of your app.
 1. Under **Advanced settings**, turn on **Enable custom URI scheme**.
@@ -80,7 +80,7 @@ To use the browser on every Android device, also pass `androidBrowserMode: 'alwa
 
 The ID token of a browser sign-in has your **web client ID** as its audience (`aud`), as on a device with Google Play services. Your backend checks both ID tokens in the same way. The `azp` claim of the token is the Android client ID.
 
-Google gives this audience only when the web client and the Android client are in the same Google Cloud project. Otherwise, the sign-in rejects with `INVALID_CONFIG`, and the message of the error has Google's reason.
+Google gives this audience only when the web client and the Android client are in the same Google Cloud project. With clients of two projects, the audience is the Android client ID, and the library logs a warning when you call `configure()`. Accept both client IDs on your backend then, or create both clients in one project.
 
 In versions 2.0.0 to 2.0.3 of the library, the audience was the Android client ID. A session that one of those versions saved keeps that audience until the user signs in again. If your app shipped with one of them, accept both client IDs on your backend. Supabase and Firebase Authentication take a list of accepted client IDs.
 
