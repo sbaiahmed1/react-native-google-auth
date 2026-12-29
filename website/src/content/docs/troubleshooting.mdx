@@ -55,6 +55,12 @@ Google doesn't recognize the app. Check these points:
 
 Sign-in on Android uses Google Play services, which recent Huawei phones don't have. Set up the browser sign-in, as [Devices without Google Play services](/react-native-google-auth/docs/without-play-services) shows. Call `checkPlayServices()` to find out whether a device has them.
 
+### Your backend refuses the ID token on a device without Google Play services
+
+The sign-in works in the app, and your backend refuses the ID token, only on the devices that sign in through the browser. The ID token of a browser sign-in has the **Android client ID** as its audience (`aud`), not the web client ID. Add the Android client ID to the audiences your backend accepts, as [Check the ID token on your backend](/react-native-google-auth/docs/without-play-services#check-the-id-token-on-your-backend) shows.
+
+To see this on a device that has Google Play services, pass `androidBrowserMode: 'always'` to `configure()` in a development build. Sign in, and send the ID token to your backend.
+
 ### The app doesn't return from the Google sign-in screen on iOS
 
 Check that the URL scheme in `Info.plist` is your iOS client ID in reverse order, and that your app delegate passes the URL to `GIDSignIn.sharedInstance.handle(url)`. The [React Native CLI](/react-native-google-auth/docs/react-native-cli#ios) page shows both.
