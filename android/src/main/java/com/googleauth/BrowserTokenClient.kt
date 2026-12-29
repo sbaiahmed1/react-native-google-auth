@@ -16,18 +16,20 @@ internal class BrowserTokens(
 )
 
 /** An error answer of Google's OAuth endpoints, such as `invalid_grant`. */
-internal class OAuthException(val error: String, description: String?) :
+internal class OAuthException(val error: String, val description: String?) :
   Exception(if (description.isNullOrBlank()) error else "$error: $description")
 
 /** The HTTPS calls of the browser sign-in. Each call blocks, so call them off the main thread. */
 internal object BrowserTokenClient {
   private const val TIMEOUT_MS = 15000
 
+  /** Exchanges the code of a flow for tokens, with the audience the flow asked for. */
   fun exchangeCode(clientId: String, code: String, flow: BrowserSignIn.PendingFlow): BrowserTokens =
     readTokens(postForm(BrowserSignIn.TOKEN_ENDPOINT, BrowserSignIn.codeExchangeBody(clientId, code, flow)))
 
-  fun refresh(clientId: String, refreshToken: String): BrowserTokens =
-    readTokens(postForm(BrowserSignIn.TOKEN_ENDPOINT, BrowserSignIn.refreshBody(clientId, refreshToken)))
+  /** Gets new tokens for a session. With an [audience], the new ID token has it as its audience. */
+  fun refresh(clientId: String, refreshToken: String, audience: String? = null): BrowserTokens =
+    readTokens(postForm(BrowserSignIn.TOKEN_ENDPOINT, BrowserSignIn.refreshBody(clientId, refreshToken, audience)))
 
   /** Revokes the grant the token belongs to. Throws [OAuthException] when Google refuses. */
   fun revoke(token: String) {

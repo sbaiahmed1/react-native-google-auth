@@ -10,6 +10,7 @@ import org.junit.Test
 class BrowserSignInTest {
 
   private val clientId = "123-abc.apps.googleusercontent.com"
+  private val webClientId = "456-def.apps.googleusercontent.com"
   private val redirectUri = "com.googleusercontent.apps.123-abc:/oauth2redirect"
   private val flow = BrowserSignIn.PendingFlow(
     state = "state-1",
@@ -70,6 +71,7 @@ class BrowserSignInTest {
     assertFalse(params.containsKey("nonce"))
     assertFalse(params.containsKey("hd"))
     assertFalse(params.containsKey("prompt"))
+    assertFalse(params.containsKey("audience"))
   }
 
   @Test
@@ -246,9 +248,48 @@ class BrowserSignInTest {
   }
 
   @Test
-  fun anIdTokenWithTheAndroidClientAsAudienceGetsAWarningThatNamesBothClients() {
-    val webClientId = "456-def.apps.googleusercontent.com"
+  fun aFlowWithAnAudienceAsksForItOnThePageAndInTheCodeExchange() {
+    val withAudience = flow.copy(audience = webClientId)
 
+    assertEquals(webClientId, query(BrowserSignIn.authorizationUrl(clientId, withAudience))["audience"])
+    assertEquals(webClientId, query("?" + BrowserSignIn.codeExchangeBody(clientId, "4/abc", withAudience))["audience"])
+  }
+
+  @Test
+  fun aNewFlowKeepsItsAudienceAndTakesABlankOneAsNone() {
+    val scopes = BrowserSignIn.SIGN_IN_SCOPES
+
+    assertEquals(webClientId, BrowserSignIn.newFlow(redirectUri, null, scopes, audience = webClientId).audience)
+    assertNull(BrowserSignIn.newFlow(redirectUri, null, scopes, audience = " ").audience)
+    assertNull(BrowserSignIn.newFlow(redirectUri, null, scopes).audience)
+  }
+
+  @Test
+  fun theRefreshBodyCarriesAnAudienceOnlyWhenGiven() {
+    assertEquals(webClientId, query("?" + BrowserSignIn.refreshBody(clientId, "1//r", webClientId))["audience"])
+    assertFalse(query("?" + BrowserSignIn.refreshBody(clientId, "1//r")).containsKey("audience"))
+  }
+
+  @Test
+  fun aSessionIsRenewedWithTheAudienceOfItsIdToken() {
+    assertEquals(webClientId, BrowserSignIn.audienceToRenew(webClientId, clientId))
+    // The ID token of a session from before the audience was asked for
+    assertNull(BrowserSignIn.audienceToRenew(clientId, clientId))
+    assertNull(BrowserSignIn.audienceToRenew(null, clientId))
+    assertNull(BrowserSignIn.audienceToRenew("", clientId))
+  }
+
+  @Test
+  fun aRefusedAudienceIsReportedWithTheReasonOfGoogleAndWhatToCheck() {
+    val message = BrowserSignIn.refusedAudienceMessage("The audience client and the client need to be in the same project.")
+
+    assertTrue(message.startsWith("Google refused the web client ID as the audience of the ID token: The audience client"))
+    assertTrue(message.endsWith("must be clients of the same Google Cloud project."))
+    assertTrue(BrowserSignIn.refusedAudienceMessage(null).contains("No reason given."))
+  }
+
+  @Test
+  fun anIdTokenWithTheAndroidClientAsAudienceGetsAWarningThatNamesBothClients() {
     val warning = BrowserSignIn.audienceWarning(clientId, webClientId)
 
     assertTrue(warning!!.contains("has the audience (aud) $clientId, not the web client ID $webClientId."))
